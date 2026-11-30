@@ -2098,11 +2098,11 @@ impl SupportsTemperatureConfig for PowerPlayV1284 {
 
     async fn set_temperature_config(&self, config: TemperatureConfig) -> anyhow::Result<bool> {
         // PowerPlay's `hot` and `danger` thresholds correspond to its shutdown
-        // and critical temperature settings. `minimum` is not configurable.
-        anyhow::ensure!(
-            config.minimum.is_none(),
-            "PowerPlay does not support a minimum temperature"
-        );
+        // and critical temperature settings. `minimum` is accepted for config
+        // compatibility but is not configurable on this firmware.
+        if config.minimum.is_some() {
+            tracing::warn!("Ignoring minimum temperature setting; PowerPlay does not support it");
+        }
         for temperature in [config.hot, config.danger].into_iter().flatten() {
             anyhow::ensure!(
                 temperature.is_finite()
