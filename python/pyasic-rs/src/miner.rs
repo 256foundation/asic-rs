@@ -638,6 +638,22 @@ impl Miner {
             Ok(inner.get_temperature_config().await.ok())
         })
     }
+    /// Set configured shutdown and critical temperature limits.
+    #[pyo3(signature = (config: "TemperatureConfig"))]
+    pub fn set_temperature_config<'a>(
+        &self,
+        py: Python<'a>,
+        config: TemperatureConfig,
+    ) -> PyResult<PyAwaitable<bool>> {
+        let inner = Arc::clone(&self.inner);
+        future_into_py(py, async move {
+            let inner = inner.read().await;
+            inner
+                .set_temperature_config(config)
+                .await
+                .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+        })
+    }
     /// Await tuning configuration, or `None` when unsupported/unavailable.
     pub fn get_tuning_config<'a>(
         &self,
