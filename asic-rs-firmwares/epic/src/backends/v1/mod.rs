@@ -376,6 +376,24 @@ impl GetConfigsLocations for PowerPlayV1 {
                     tag: None,
                 },
             )],
+            ConfigField::Temperature => vec![
+                (
+                    WEB_SUMMARY,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/Misc/Shutdown Temp"),
+                        tag: Some("Shutdown Temp"),
+                    },
+                ),
+                (
+                    WEB_SUMMARY,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/Misc/Critical Temp"),
+                        tag: Some("Critical Temp"),
+                    },
+                ),
+            ],
             ConfigField::Pools => vec![
                 (
                     WEB_SUMMARY,
@@ -418,7 +436,6 @@ impl GetConfigsLocations for PowerPlayV1 {
                     tag: None,
                 },
             )],
-            _ => vec![],
         }
     }
 }
@@ -2040,6 +2057,24 @@ impl Validate for PowerPlayV1 {
 
 #[async_trait]
 impl SupportsTemperatureConfig for PowerPlayV1 {
+    fn supports_temperature_config(&self) -> bool {
+        true
+    }
+
+    fn parse_temperature_config(
+        &self,
+        data: &HashMap<ConfigField, Value>,
+    ) -> anyhow::Result<TemperatureConfig> {
+        let misc = data
+            .get(&ConfigField::Temperature)
+            .ok_or_else(|| anyhow::anyhow!("No temperature config returned by miner"))?;
+        Ok(TemperatureConfig {
+            hot: misc.get("Shutdown Temp").and_then(Value::as_f64),
+            danger: misc.get("Critical Temp").and_then(Value::as_f64),
+            minimum: None,
+        })
+    }
+
     async fn set_temperature_config(&self, config: TemperatureConfig) -> anyhow::Result<bool> {
         // PowerPlay's `hot` and `danger` thresholds correspond to its shutdown
         // and critical temperature settings. `minimum` is not configurable.
