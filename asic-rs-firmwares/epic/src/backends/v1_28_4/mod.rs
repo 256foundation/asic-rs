@@ -7,6 +7,7 @@ use asic_rs_core::{
         fan::FanConfig,
         pools::{PoolConfig, PoolGroupConfig},
         scaling::ScalingConfig,
+        temperature::TemperatureConfig,
         timezone::{TimezoneConfig, Tz},
         tuning::TuningConfig,
     },
@@ -2058,7 +2059,70 @@ impl Validate for PowerPlayV1284 {
     }
 }
 
-impl SupportsTemperatureConfig for PowerPlayV1284 {}
+#[async_trait]
+impl SupportsTemperatureConfig for PowerPlayV1284 {
+    async fn set_temperature_config(&self, config: TemperatureConfig) -> anyhow::Result<bool> {
+        // PowerPlay's `hot` and `danger` thresholds correspond to its shutdown
+        // and critical temperature settings. `minimum` is not configurable.
+        anyhow::ensure!(
+            config.minimum.is_none(),
+            "PowerPlay does not support a minimum temperature"
+        );
+        for temperature in [config.hot, config.danger].into_iter().flatten() {
+            anyhow::ensure!(
+                temperature.is_finite()
+                    && temperature >= 0.0
+                    && temperature.round() < usize::MAX as f64,
+                "Temperature must be finite, non-negative, and fit the firmware parameter"
+            );
+        }
+        let mut result = true;
+        for (route, temperature) in [
+            ("shutdowntemp", config.hot),
+            ("criticaltemp", config.danger),
+        ] {
+            let Some(temperature) = temperature else {
+                continue;
+            };
+            let response = self
+                .web
+                .send_command(
+                    route,
+                    false,
+                    Some(json!({ "param": temperature.round() as usize })),
+                    Method::POST,
+                )
+                .await?;
+            result &= response
+                .get("result")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        }
+        if result {
+            let summary = self
+                .web
+                .send_command("summary", false, None, Method::GET)
+                .await?;
+            for (field, expected) in [
+                ("Shutdown Temp", config.hot),
+                ("Critical Temp", config.danger),
+            ] {
+                let Some(expected) = expected else {
+                    continue;
+                };
+                let actual = summary
+                    .pointer(&format!("/Misc/{field}"))
+                    .and_then(Value::as_f64);
+                anyhow::ensure!(
+                    actual == Some(expected.round()),
+                    "{field} is {actual:?}, expected {}",
+                    expected.round()
+                );
+            }
+        }
+        Ok(result)
+    }
+}
 impl GetTuningPercent for PowerPlayV1284 {}
 impl SetTuningPercent for PowerPlayV1284 {}
 
