@@ -1954,9 +1954,22 @@ impl ReadLogs for PowerPlayV1 {
     }
 }
 
+#[async_trait]
 impl FactoryReset for PowerPlayV1 {
+    async fn factory_reset(&self) -> anyhow::Result<bool> {
+        self.web
+            .send_command(
+                "defaultconfig",
+                false,
+                Some(json!({ "param": null })),
+                Method::POST,
+            )
+            .await
+            .map(|v| v.get("result").and_then(Value::as_bool).unwrap_or(false))
+    }
+
     fn supports_factory_reset(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -2323,7 +2336,7 @@ mod tests {
         miner.restore_stock_os_supported.set(true)?;
         miner.set_auth(MinerAuth::new("", "test-password"));
 
-        assert!(!miner.supports_factory_reset());
+        assert!(miner.supports_factory_reset());
         assert_eq!(
             miner.restore_stock_os().await?,
             RestoreStockOsResult::accepted(None)
