@@ -1,9 +1,10 @@
 use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
 
-use anyhow;
+use anyhow::Context;
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
+        fan::FanConfig,
         pools::PoolGroupConfig,
         scaling::ScalingConfig,
         tuning::TuningConfig,
@@ -36,7 +37,10 @@ use serde_json::{Value, json};
 use crate::backends::v2::rpc::WhatsMinerRPCAPI as WhatsMinerV2RPC;
 use crate::firmware::WhatsMinerFirmware;
 
-use super::parse_log_timestamp;
+use super::shared::{
+    fan::{fan_config_from_bins, fan_target_lookup},
+    log::parse_log_timestamp,
+};
 
 mod rpc;
 
@@ -118,6 +122,14 @@ impl GetConfigsLocations for WhatsMinerV3 {
                     },
                 ),
             ],
+            ConfigField::Fan => vec![(
+                RPC_GET_DEVICE_INFO,
+                ConfigExtractor {
+                    func: get_by_pointer,
+                    key: Some("/msg/miner"),
+                    tag: Some("miner"),
+                },
+            )],
             _ => vec![],
         }
     }
@@ -962,15 +974,92 @@ impl SupportsTuningConfig for WhatsMinerV3 {
 #[async_trait]
 impl SupportsFanConfig for WhatsMinerV3 {
     fn supports_fan_config(&self) -> bool {
-        false
+        fan_target_lookup(&self.device_info.model).is_some()
+    }
+
+    fn parse_fan_config(&self, data: &HashMap<ConfigField, Value>) -> anyhow::Result<FanConfig> {
+        let data = data
+            .get(&ConfigField::Fan)
+            .ok_or_else(|| anyhow::anyhow!("No WhatsMiner fan config returned"))?;
+        let miner = data["miner"]
+            .as_object()
+            .context("No WhatsMiner device information returned")?;
+        let board_count = miner
+            .get("board-num")
+            .and_then(|count| count.as_u64().or_else(|| count.as_str()?.parse().ok()))
+            .context("Missing WhatsMiner board count")?;
+
+        let chips: Vec<_> = miner
+            .iter()
+            .filter(|(field, _)| {
+                field
+                    .strip_prefix("chipdata")
+                    .is_some_and(|slot| slot.parse::<u8>().is_ok())
+            })
+            .filter_map(|(_, value)| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .collect();
+        anyhow::ensure!(
+            chips.len() as u64 == board_count,
+            "Missing WhatsMiner hashboard bin data"
+        );
+        fan_config_from_bins(&self.device_info.model, &chips)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use asic_rs_core::test::api::MockAPIClient;
     use asic_rs_makes_whatsminer::models::WhatsMinerModel;
 
     use super::*;
+
+    #[test]
+    fn fan_config_uses_numbered_bin_when_v3_has_no_exact_match() -> anyhow::Result<()> {
+        let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M30SPlusVH20);
+        let data = HashMap::from([(
+            ConfigField::Fan,
+            json!({"miner": {
+                "board-num": "3",
+                "chipdata0": "BINV02-196011C",
+                "chipdata1": "BINV02-196011D",
+                "chipdata2": "BINV02-196009D"
+            }}),
+        )]);
+        assert_eq!(miner.parse_fan_config(&data)?, FanConfig::auto(70.0, None));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn fan_config_uses_the_discovered_model_and_board_bins() -> anyhow::Result<()> {
+        const RPC_GET_DEVICE_INFO: MinerCommand = MinerCommand::RPC {
+            command: "get.device.info",
+            parameters: None,
+        };
+        let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M30SPlusVG60);
+        assert!(miner.supports_fan_config());
+
+        let mut device = json!({"msg": {
+            "miner": {
+                "board-num": "3",
+                "chipdata0": "H3AP07-23032601 BINV01-196001K",
+                "chipdata1": "H3AP07-23032601 BINV01-196001K",
+                "chipdata2": "H3AP07-23032601 BINV01-196001K"
+            }
+        }});
+        let collect = async |device| {
+            let api = MockAPIClient::new(HashMap::from([(RPC_GET_DEVICE_INFO, device)]));
+            let data = ConfigCollector::new_with_client(&miner, &api)
+                .collect(&[ConfigField::Fan])
+                .await;
+            miner.parse_fan_config(&data)
+        };
+
+        assert_eq!(collect(device.clone()).await?, FanConfig::auto(74.0, None));
+        device["msg"]["miner"]["chipdata2"] = json!("H3AP07-23032601 BINV01-196001A");
+        assert!(collect(device).await.is_err());
+        Ok(())
+    }
 
     #[test]
     fn boolean_only_firmware_has_no_detailed_operating_state() {
