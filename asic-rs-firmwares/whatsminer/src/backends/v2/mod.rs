@@ -1,9 +1,10 @@
 use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
 
-use anyhow;
+use anyhow::Context;
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
+        fan::FanConfig,
         pools::PoolGroupConfig,
         scaling::ScalingConfig,
         tuning::TuningConfig,
@@ -34,7 +35,10 @@ use serde_json::{Value, json};
 
 use crate::firmware::WhatsMinerFirmware;
 
-use super::parse_log_timestamp;
+use super::shared::{
+    fan::{fan_config_from_bins, fan_target_lookup},
+    log::parse_log_timestamp,
+};
 
 pub(in crate::backends) mod rpc;
 
@@ -68,7 +72,49 @@ impl GetConfigsLocations for WhatsMinerV2 {
             command: "summary",
             parameters: None,
         };
+        const RPC_DEVS: MinerCommand = MinerCommand::RPC {
+            command: "devs",
+            parameters: None,
+        };
+        const RPC_GET_VERSION: MinerCommand = MinerCommand::RPC {
+            command: "get_version",
+            parameters: None,
+        };
         match data_field {
+            ConfigField::Fan => vec![
+                (
+                    RPC_SUMMARY,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/SUMMARY/0"),
+                        tag: Some("summary"),
+                    },
+                ),
+                (
+                    RPC_SUMMARY,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/Msg"),
+                        tag: Some("summary"),
+                    },
+                ),
+                (
+                    RPC_DEVS,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/DEVS"),
+                        tag: Some("boards"),
+                    },
+                ),
+                (
+                    RPC_GET_VERSION,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/Msg/chip"),
+                        tag: Some("chip"),
+                    },
+                ),
+            ],
             ConfigField::Tuning => vec![(
                 RPC_SUMMARY,
                 ConfigExtractor {
@@ -103,10 +149,6 @@ impl APIClient for WhatsMinerV2 {
 
 impl GetDataLocations for WhatsMinerV2 {
     fn get_locations(&self, data_field: DataField) -> Vec<DataLocation> {
-        const RPC_GET_MINER_INFO: MinerCommand = MinerCommand::RPC {
-            command: "get_miner_info",
-            parameters: None,
-        };
         const RPC_SUMMARY: MinerCommand = MinerCommand::RPC {
             command: "summary",
             parameters: None,
@@ -115,20 +157,24 @@ impl GetDataLocations for WhatsMinerV2 {
             command: "devs",
             parameters: None,
         };
-        const RPC_POOLS: MinerCommand = MinerCommand::RPC {
-            command: "pools",
-            parameters: None,
-        };
-        const RPC_STATUS: MinerCommand = MinerCommand::RPC {
-            command: "status",
+        const RPC_GET_PSU: MinerCommand = MinerCommand::RPC {
+            command: "get_psu",
             parameters: None,
         };
         const RPC_GET_VERSION: MinerCommand = MinerCommand::RPC {
             command: "get_version",
             parameters: None,
         };
-        const RPC_GET_PSU: MinerCommand = MinerCommand::RPC {
-            command: "get_psu",
+        const RPC_GET_MINER_INFO: MinerCommand = MinerCommand::RPC {
+            command: "get_miner_info",
+            parameters: None,
+        };
+        const RPC_POOLS: MinerCommand = MinerCommand::RPC {
+            command: "pools",
+            parameters: None,
+        };
+        const RPC_STATUS: MinerCommand = MinerCommand::RPC {
+            command: "status",
             parameters: None,
         };
         const RPC_GET_ERROR_CODE: MinerCommand = MinerCommand::RPC {
@@ -897,7 +943,37 @@ impl SupportsTuningConfig for WhatsMinerV2 {
 #[async_trait]
 impl SupportsFanConfig for WhatsMinerV2 {
     fn supports_fan_config(&self) -> bool {
-        false
+        fan_target_lookup(&self.device_info.model).is_some()
+    }
+
+    fn parse_fan_config(&self, data: &HashMap<ConfigField, Value>) -> anyhow::Result<FanConfig> {
+        let data = data
+            .get(&ConfigField::Fan)
+            .ok_or_else(|| anyhow::anyhow!("No WhatsMiner fan config returned"))?;
+        let summary = &data["summary"];
+        let mut chips = Vec::new();
+        if let Some(boards) = data["boards"].as_array() {
+            chips.extend(
+                boards
+                    .iter()
+                    .filter_map(|board| board["Chip Data"].as_str())
+                    .filter(|value| !value.trim().is_empty()),
+            );
+            anyhow::ensure!(
+                chips.is_empty() || chips.len() == boards.len(),
+                "Missing WhatsMiner hashboard bin data"
+            );
+        }
+        if chips.is_empty() {
+            chips.push(
+                [&summary["Chip Data"], &data["chip"]]
+                    .into_iter()
+                    .filter_map(Value::as_str)
+                    .find(|value| !value.trim().is_empty())
+                    .context("No WhatsMiner hashboard bins reported")?,
+            );
+        }
+        fan_config_from_bins(&self.device_info.model, &chips)
     }
 }
 
@@ -1048,6 +1124,55 @@ mod integration_tests {
         GET_MINER_INFO_COMMAND, GET_PSU_COMMAND, GET_VERSION_COMMAND, POOLS_COMMAND,
         STATUS_COMMAND, SUMMARY_COMMAND,
     };
+
+    #[test]
+    fn v2_uses_generic_bins_for_attached_bin_markers() -> anyhow::Result<()> {
+        let miner = WhatsMinerV2::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M30SPlusVE40);
+        let data = HashMap::from([(
+            ConfigField::Fan,
+            json!({"boards": [
+                {"Chip Data": "H3AP01-21080300BINV03-195001E"},
+                {"Chip Data": "H3AP01-21080300BINV03-195001E"},
+                {"Chip Data": "H3AP03-21081300BINV03-195003C"}
+            ]}),
+        )]);
+        assert_eq!(miner.parse_fan_config(&data)?, FanConfig::auto(72.0, None));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn v2_uses_normal_targets_with_either_summary_shape() -> anyhow::Result<()> {
+        const RPC_SUMMARY: MinerCommand = MinerCommand::RPC {
+            command: "summary",
+            parameters: None,
+        };
+        const RPC_DEVS: MinerCommand = MinerCommand::RPC {
+            command: "devs",
+            parameters: None,
+        };
+        const RPC_GET_VERSION: MinerCommand = MinerCommand::RPC {
+            command: "get_version",
+            parameters: None,
+        };
+        let miner = WhatsMinerV2::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M30SPlusVE40);
+        assert!(miner.supports_fan_config());
+        let summary = json!({"Power Mode": "High"});
+        for response in [json!({"SUMMARY": [summary]}), json!({"Msg": summary})] {
+            let api = MockAPIClient::new(HashMap::from([
+                (RPC_SUMMARY, response),
+                (
+                    RPC_DEVS,
+                    json!({"DEVS": [{"Chip Data": "K88Z347-2039 BINV01-195001D"}]}),
+                ),
+                (RPC_GET_VERSION, json!({"Msg": {"chip": "BINV01-195001H"}})),
+            ]));
+            let data = ConfigCollector::new_with_client(&miner, &api)
+                .collect(&[ConfigField::Fan])
+                .await;
+            assert_eq!(miner.parse_fan_config(&data)?, FanConfig::auto(80.0, None));
+        }
+        Ok(())
+    }
 
     #[tokio::test]
     async fn test_whatsminer_v2_data_parsers() -> anyhow::Result<()> {

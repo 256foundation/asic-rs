@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use strum::Display;
 use ts_rs::TS;
 
+mod fan_profiles;
+
 #[derive(
     Debug, PartialEq, Eq, Clone, Hash, Serialize, Deserialize, Display, ModelAlgorithm, TS,
 )]
