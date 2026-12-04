@@ -991,6 +991,10 @@ impl RestoreStockOs for BraiinsV2503 {}
 
 #[async_trait]
 impl SupportsPoolsConfig for BraiinsV2503 {
+    fn supports_stratum_v2(&self) -> bool {
+        true
+    }
+
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()

@@ -256,6 +256,7 @@ pub unsafe extern "C" fn asic_rs_miner_supports_json(miner: *const AsicMiner) ->
                 "factory_reset": m.supports_factory_reset(),
                 "restore_stock_os": m.supports_restore_stock_os(),
                 "pools_config": m.supports_pools_config(),
+                "stratum_v2": m.supports_stratum_v2(),
                 "upgrade_firmware": m.supports_upgrade_firmware(),
                 "prepare_firmware": m.supports_prepare_firmware(),
                 "check_firmware_update": m.supports_check_firmware_update(),
