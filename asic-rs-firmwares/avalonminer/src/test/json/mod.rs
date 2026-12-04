@@ -14,6 +14,7 @@ pub(crate) const CONFIG_COMMAND: &str = include_str!("config.json");
 pub(crate) const ASCSET_WORKMODE_COMMAND: &str = include_str!("ascset_workmode.json");
 pub(crate) const ASCSET_SOFTON_COMMAND: &str = include_str!("ascset_softon.json");
 pub(crate) const ASCSET_SOFTOFF_COMMAND: &str = include_str!("ascset_softoff.json");
+pub(crate) const SETPOOL_COMMAND: &str = include_str!("setpool.json");
 pub(crate) const PARSED_STATS_COMMAND: &str = include_str!("stats_parsed.json");
 pub(crate) const PARSED_STATS_EMPTY: &str = include_str!("stats_empty_parsed.json");
 pub(crate) const PARSED_LITESTATS: &str = include_str!("litestats_parsed.json");
