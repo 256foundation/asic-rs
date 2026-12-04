@@ -29,3 +29,27 @@ impl MinerConstructor for Bitaxe {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use asic_rs_makes_bitaxe::models::BitaxeModel;
+    use semver::Version;
+
+    #[test]
+    fn stratum_v2_support_follows_firmware_version() {
+        let ip = IpAddr::from([127, 0, 0, 1]);
+        for (version, expected) in [
+            (None, false),
+            (Some("v2.0.0"), false),
+            (Some("v2.13.0"), false),
+            (Some("v2.14.0-b3"), false),
+            (Some("v2.14.0"), true),
+            (Some("v2.15.0"), true),
+        ] {
+            let parsed = version.map(|v| Version::parse(v.trim_start_matches('v')).unwrap());
+            let miner = Bitaxe::new(ip, BitaxeModel::Supra, parsed);
+            assert_eq!(miner.supports_stratum_v2(), expected, "{version:?}");
+        }
+    }
+}

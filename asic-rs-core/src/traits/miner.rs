@@ -1223,6 +1223,11 @@ pub trait SupportsPoolsConfig: GetPools + CollectConfigs {
     }
 
     fn supports_pools_config(&self) -> bool;
+
+    /// Whether this firmware supports native Stratum V2 pool connections.
+    fn supports_stratum_v2(&self) -> bool {
+        false
+    }
 }
 
 #[async_trait]

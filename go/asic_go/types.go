@@ -780,6 +780,7 @@ type Supports struct {
 	FactoryReset        bool `json:"factory_reset"`
 	RestoreStockOS      bool `json:"restore_stock_os"`
 	PoolsConfig         bool `json:"pools_config"`
+	StratumV2           bool `json:"stratum_v2"`
 	UpgradeFirmware     bool `json:"upgrade_firmware"`
 	PrepareFirmware     bool `json:"prepare_firmware"`
 	CheckFirmwareUpdate bool `json:"check_firmware_update"`
