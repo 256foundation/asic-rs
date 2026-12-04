@@ -8,11 +8,14 @@ use std::{
 use anyhow;
 use asic_rs_core::{
     config::{
-        collector::{ConfigCollector, ConfigField, ConfigLocation},
+        collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
         pools::PoolGroupConfig,
+        scaling::ScalingConfig,
+        tuning::TuningConfig,
     },
     data::{
         board::{BoardData, ChipData},
+        capabilities::{PresetTuningCapabilities, TuningCapabilities},
         collector::{
             DataCollector, DataExtensions, DataExtractor, DataField, DataLocation, get_by_pointer,
         },
@@ -20,7 +23,8 @@ use asic_rs_core::{
         device::{DeviceInfo, HashAlgorithm},
         fan::FanData,
         hashrate::{HashRate, HashRateUnit},
-        miner::TuningTarget,
+        miner::{MiningMode, TuningTarget},
+        operating_state::OperatingState,
         pool::{PoolData, PoolGroupData, PoolURL},
     },
     traits::{miner::*, model::MinerModel},
@@ -102,11 +106,9 @@ impl Pause for AvalonQMiner {
 
         if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
             && !status.is_empty()
-            && let Some(status_code) = status[0].get("STATUS").and_then(|s| s.as_str())
-            && status_code == "S"
             && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
         {
-            return Ok(msg == "ASC 0 set OK");
+            return Ok(msg == "ASC 0 set OK" || msg.contains("success softoff"));
         }
 
         Ok(false)
@@ -139,11 +141,9 @@ impl Resume for AvalonQMiner {
             Ok(data) => {
                 if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
                     && !status.is_empty()
-                    && let Some(status_code) = status[0].get("STATUS").and_then(|s| s.as_str())
-                    && status_code == "S"
                     && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
                 {
-                    return Ok(msg == "ASC 0 set OK");
+                    return Ok(msg == "ASC 0 set OK" || msg.contains("success softon"));
                 }
                 Ok(false)
             }
@@ -246,8 +246,53 @@ impl SupportsPoolsConfig for AvalonQMiner {
             .collect())
     }
 
+    async fn set_pools_config(&self, config: Vec<PoolGroupConfig>) -> anyhow::Result<bool> {
+        let pools: Vec<_> = config.into_iter().flat_map(|group| group.pools).collect();
+        if pools.is_empty() {
+            anyhow::bail!("No pools provided");
+        }
+        if pools.len() > 3 {
+            anyhow::bail!("Avalon Q supports at most three pools");
+        }
+        for pool in &pools {
+            let url = pool.url.to_string();
+            if url.contains(',') || pool.username.contains(',') || pool.password.contains(',') {
+                anyhow::bail!("Avalon Q pool fields cannot contain commas");
+            }
+        }
+
+        for (idx, pool) in pools.iter().enumerate() {
+            let url = pool.url.to_string();
+            let data = self
+                .rpc
+                .send_command(
+                    "setpool",
+                    false,
+                    Some(json!([format!(
+                        "admin,admin,{idx},{url},{},{}",
+                        pool.username, pool.password
+                    )])),
+                )
+                .await?;
+
+            let ok = if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                && !status.is_empty()
+                && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
+            {
+                msg == "ASC 0 set OK" || msg.contains("success set to")
+            } else {
+                false
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     fn supports_pools_config(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -259,9 +304,37 @@ impl Restart for AvalonQMiner {
 }
 
 impl GetConfigsLocations for AvalonQMiner {
-    #[allow(unused_variables)]
     fn get_configs_locations(&self, data_field: ConfigField) -> Vec<ConfigLocation> {
-        vec![]
+        const RPC_STATS: MinerCommand = MinerCommand::RPC {
+            command: "stats",
+            parameters: None,
+        };
+        const RPC_LITESTATS: MinerCommand = MinerCommand::RPC {
+            command: "litestats",
+            parameters: None,
+        };
+
+        match data_field {
+            ConfigField::Tuning => vec![
+                (
+                    RPC_STATS,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/WORKMODE"),
+                        tag: None,
+                    },
+                ),
+                (
+                    RPC_LITESTATS,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/WORKMODE"),
+                        tag: None,
+                    },
+                ),
+            ],
+            _ => vec![],
+        }
     }
 }
 
@@ -430,7 +503,7 @@ impl GetDataLocations for AvalonQMiner {
                     RPC_STATS,
                     DataExtractor {
                         func: get_by_pointer,
-                        key: Some("/STATS/0/MM ID0:Summary/STATS/MPO"),
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/WORKMODE"),
                         tag: None,
                     },
                 ),
@@ -438,7 +511,7 @@ impl GetDataLocations for AvalonQMiner {
                     RPC_LITESTATS,
                     DataExtractor {
                         func: get_by_pointer,
-                        key: Some("/STATS/0/MM ID0:Summary/STATS/MPO"),
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/WORKMODE"),
                         tag: None,
                     },
                 ),
@@ -521,6 +594,42 @@ impl GetDataLocations for AvalonQMiner {
                     tag: None,
                 },
             )],
+            DataField::IsMining => vec![
+                (
+                    RPC_STATS,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/SYSTEMSTATU"),
+                        tag: None,
+                    },
+                ),
+                (
+                    RPC_LITESTATS,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/SYSTEMSTATU"),
+                        tag: None,
+                    },
+                ),
+            ],
+            DataField::OperatingState => vec![
+                (
+                    RPC_STATS,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/SYSTEMSTATU"),
+                        tag: None,
+                    },
+                ),
+                (
+                    RPC_LITESTATS,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/0/MM ID0:Summary/STATS/SYSTEMSTATU"),
+                        tag: None,
+                    },
+                ),
+            ],
             DataField::Pools => vec![
                 (
                     RPC_POOLS,
@@ -795,13 +904,54 @@ impl GetWattage for AvalonQMiner {
 
 impl GetTuningTarget for AvalonQMiner {
     fn parse_tuning_target(&self, data: &HashMap<DataField, Value>) -> Option<TuningTarget> {
-        data.extract_map::<f64, _>(DataField::TuningTarget, Power::from_watts)
-            .map(TuningTarget::Power)
+        // Avalon Q WORKMODE: 0 eco, 1 standard, 2 super.
+        let mode = data.get(&DataField::TuningTarget).and_then(|value| {
+            if let Some(mode) = value.as_i64() {
+                return Some(mode);
+            }
+            if let Some(mode) = value.as_f64() {
+                return Some(mode as i64);
+            }
+            let text = value.as_str()?.trim();
+            if let Ok(mode) = text.parse::<i64>() {
+                return Some(mode);
+            }
+            match text.to_ascii_lowercase().as_str() {
+                "eco" | "economic" | "low" => Some(0),
+                "standard" | "normal" => Some(1),
+                "super" | "high" => Some(2),
+                _ => None,
+            }
+        })?;
+        match mode {
+            0 => Some(TuningTarget::MiningMode(MiningMode::Low)),
+            1 => Some(TuningTarget::MiningMode(MiningMode::Normal)),
+            2 => Some(TuningTarget::MiningMode(MiningMode::High)),
+            _ => None,
+        }
     }
 }
 
 impl GetScaledTuningTarget for AvalonQMiner {}
-impl GetTuningCapabilities for AvalonQMiner {}
+
+impl GetTuningCapabilities for AvalonQMiner {
+    fn parse_tuning_capabilities(
+        &self,
+        _data: &HashMap<DataField, Value>,
+    ) -> Option<TuningCapabilities> {
+        Some(TuningCapabilities {
+            presets: Some(PresetTuningCapabilities {
+                default: None,
+                presets: vec![
+                    TuningTarget::MiningMode(MiningMode::Low),
+                    TuningTarget::MiningMode(MiningMode::Normal),
+                    TuningTarget::MiningMode(MiningMode::High),
+                ],
+            }),
+            ..Default::default()
+        })
+    }
+}
 impl GetLightFlashing for AvalonQMiner {
     fn parse_light_flashing(&self, data: &HashMap<DataField, Value>) -> Option<bool> {
         data.extract::<bool>(DataField::LightFlashing)
@@ -831,11 +981,33 @@ impl GetFluidTemperature for AvalonQMiner {
         data.extract_map::<f64, _>(DataField::OutletFluidTemperature, Temperature::from_celsius)
     }
 }
-impl GetOperatingState for AvalonQMiner {}
+impl GetOperatingState for AvalonQMiner {
+    fn parse_operating_state(&self, data: &HashMap<DataField, Value>) -> Option<OperatingState> {
+        let status = data
+            .get(&DataField::OperatingState)
+            .and_then(Value::as_str)?;
+        if status.contains("In Work") {
+            Some(OperatingState::Mining {})
+        } else if status.contains("In Idle") {
+            // Official app calls this 待机, not a pause inferred from missing data.
+            Some(OperatingState::Idling {})
+        } else {
+            Some(OperatingState::Unknown {
+                raw: status.to_string(),
+            })
+        }
+    }
+}
 
 impl GetDevFeeConnected for AvalonQMiner {}
 
-impl GetIsMining for AvalonQMiner {}
+impl GetIsMining for AvalonQMiner {
+    fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
+        data.get(&DataField::IsMining)
+            .and_then(Value::as_str)
+            .is_some_and(|status| status.contains("In Work"))
+    }
+}
 
 impl GetPools for AvalonQMiner {
     fn parse_pools(&self, data: &HashMap<DataField, Value>) -> Vec<PoolGroupData> {
@@ -898,8 +1070,84 @@ impl Validate for AvalonQMiner {
 
 #[async_trait]
 impl SupportsTuningConfig for AvalonQMiner {
+    async fn set_tuning_config(
+        &self,
+        config: TuningConfig,
+        _scaling_config: Option<ScalingConfig>,
+    ) -> anyhow::Result<bool> {
+        match config.target {
+            TuningTarget::MiningMode(mode) => {
+                let code = match mode {
+                    MiningMode::Low => "0",
+                    MiningMode::Normal => "1",
+                    MiningMode::High => "2",
+                };
+                let data = self
+                    .rpc
+                    .send_command("ascset", false, Some(json!(["0", "workmode,set", code])))
+                    .await?;
+
+                if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                    && !status.is_empty()
+                    && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
+                {
+                    return Ok(
+                        msg == "ASC 0 set OK" || msg.to_ascii_lowercase().contains("success")
+                    );
+                }
+
+                Err(anyhow::anyhow!("Failed to set Avalon Q work mode"))
+            }
+            TuningTarget::Power(limit) => self.set_power_limit(limit).await,
+            TuningTarget::HashRate(_) => {
+                anyhow::bail!("Hashrate tuning is not supported on Avalon Q")
+            }
+            TuningTarget::Manual { .. } => {
+                anyhow::bail!("Manual tuning is not supported on Avalon Q")
+            }
+            TuningTarget::Preset(_) => {
+                anyhow::bail!("Preset tuning is not supported on Avalon Q")
+            }
+        }
+    }
+
+    fn parse_tuning_config(
+        &self,
+        data: &HashMap<ConfigField, Value>,
+    ) -> anyhow::Result<TuningConfig> {
+        let value = data
+            .get(&ConfigField::Tuning)
+            .ok_or_else(|| anyhow::anyhow!("No Avalon Q work mode in stats"))?;
+        let mode = if let Some(mode) = value.as_i64() {
+            Some(mode)
+        } else if let Some(mode) = value.as_f64() {
+            Some(mode as i64)
+        } else if let Some(text) = value.as_str() {
+            let text = text.trim();
+            if let Ok(mode) = text.parse::<i64>() {
+                Some(mode)
+            } else {
+                match text.to_ascii_lowercase().as_str() {
+                    "eco" | "economic" | "low" => Some(0),
+                    "standard" | "normal" => Some(1),
+                    "super" | "high" => Some(2),
+                    _ => None,
+                }
+            }
+        } else {
+            None
+        };
+        let target = match mode {
+            Some(0) => TuningTarget::MiningMode(MiningMode::Low),
+            Some(1) => TuningTarget::MiningMode(MiningMode::Normal),
+            Some(2) => TuningTarget::MiningMode(MiningMode::High),
+            _ => anyhow::bail!("Unsupported Avalon Q work mode: {value}"),
+        };
+        Ok(TuningConfig::new(target))
+    }
+
     fn supports_tuning_config(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -920,13 +1168,14 @@ impl SupportsPresets for AvalonQMiner {}
 
 #[cfg(test)]
 mod tests {
+    use asic_rs_core::config::pools::PoolConfig;
     use asic_rs_core::test::api::MockAPIClient;
     use asic_rs_makes_avalon::models::AvalonMinerModel;
 
     use super::*;
     use crate::test::json::{
         DEVS_COMMAND, PARSED_LITESTATS, PARSED_STATS_COMMAND, PARSED_STATS_EMPTY, POOLS_COMMAND,
-        VERSION_COMMAND,
+        SETPOOL_COMMAND, VERSION_COMMAND,
     };
 
     #[test]
@@ -1022,8 +1271,10 @@ mod tests {
         assert_eq!(miner_data.uptime, Some(Duration::from_secs(37819)));
         assert_eq!(
             miner_data.tuning_target,
-            Some(TuningTarget::Power(Power::from_watts(800.0)))
+            Some(TuningTarget::MiningMode(MiningMode::Low))
         );
+        assert!(!miner_data.is_mining);
+        assert_eq!(miner_data.operating_state, Some(OperatingState::Idling {}));
         assert_eq!(miner_data.fans.len(), 4);
         assert_eq!(miner_data.hashboards[0].chips.len(), 160);
         let last_share_time = miner_data.pools[0].pools[0]
@@ -1085,6 +1336,147 @@ mod tests {
             Some(Temperature::from_celsius(77.0))
         );
 
+        let mut collector = DataCollector::new_with_client(&miner, &mock_api);
+        let data = collector.collect(&[DataField::TuningTarget]).await;
+        assert_eq!(
+            miner.parse_tuning_target(&data),
+            Some(TuningTarget::MiningMode(MiningMode::High))
+        );
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn test_avalon_q_tuning_config_reads_workmode() -> anyhow::Result<()> {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        let stats_cmd = MinerCommand::RPC {
+            command: "stats",
+            parameters: None,
+        };
+        let results = HashMap::from([(
+            stats_cmd,
+            json!({
+                "STATS": [{
+                    "MM ID0:Summary": {
+                        "STATS": { "WORKMODE": 1 }
+                    }
+                }]
+            }),
+        )]);
+        let mock_api = MockAPIClient::new(results);
+        let mut collector = ConfigCollector::new_with_client(&miner, &mock_api);
+        let data = collector.collect(&[ConfigField::Tuning]).await;
+
+        assert_eq!(
+            miner.parse_tuning_config(&data)?.target,
+            TuningTarget::MiningMode(MiningMode::Normal)
+        );
+        assert!(
+            miner
+                .parse_tuning_config(&HashMap::from([(ConfigField::Tuning, json!(9))]))
+                .is_err()
+        );
+
+        let capabilities = miner
+            .parse_tuning_capabilities(&HashMap::new())
+            .ok_or_else(|| anyhow::anyhow!("missing tuning capabilities"))?;
+        assert_eq!(
+            capabilities.presets.map(|presets| presets.presets),
+            Some(vec![
+                TuningTarget::MiningMode(MiningMode::Low),
+                TuningTarget::MiningMode(MiningMode::Normal),
+                TuningTarget::MiningMode(MiningMode::High),
+            ])
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn work_status_is_mining() {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        let status = json!("Work: In Work, Hash Board: 1");
+        let data = HashMap::from([
+            (DataField::IsMining, status.clone()),
+            (DataField::OperatingState, status),
+        ]);
+
+        assert!(miner.parse_is_mining(&data));
+        assert_eq!(
+            miner.parse_operating_state(&data),
+            Some(OperatingState::Mining {})
+        );
+
+        let idle = json!("Work: In Idle, Hash Board: 1");
+        let idle_data = HashMap::from([
+            (DataField::IsMining, idle.clone()),
+            (DataField::OperatingState, idle),
+        ]);
+        assert!(!miner.parse_is_mining(&idle_data));
+        assert_eq!(
+            miner.parse_operating_state(&idle_data),
+            Some(OperatingState::Idling {})
+        );
+
+        let missing = HashMap::new();
+        assert!(!miner.parse_is_mining(&missing));
+        assert_eq!(miner.parse_operating_state(&missing), None);
+    }
+
+    #[tokio::test]
+    async fn set_pools_rejects_empty_or_more_than_three() -> anyhow::Result<()> {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+
+        let Err(empty) = miner.set_pools_config(vec![]).await else {
+            anyhow::bail!("expected an error for an empty pool config");
+        };
+        assert!(empty.to_string().contains("pool"));
+
+        let pool = |url: &str| PoolConfig {
+            url: PoolURL::from(url.to_string()),
+            username: "worker".to_string(),
+            password: "x".to_string(),
+        };
+        let Err(too_many) = miner
+            .set_pools_config(vec![
+                PoolGroupConfig {
+                    name: "default".to_string(),
+                    quota: 1,
+                    pools: vec![
+                        pool("stratum+tcp://pool-a.example.com:3333"),
+                        pool("stratum+tcp://pool-b.example.com:3333"),
+                    ],
+                },
+                PoolGroupConfig {
+                    name: "extra".to_string(),
+                    quota: 1,
+                    pools: vec![
+                        pool("stratum+tcp://pool-c.example.com:3333"),
+                        pool("stratum+tcp://pool-d.example.com:3333"),
+                    ],
+                },
+            ])
+            .await
+        else {
+            anyhow::bail!("expected an error for more than three pools");
+        };
+        assert!(too_many.to_string().contains("three"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn setpool_success_response_is_accepted() -> anyhow::Result<()> {
+        let data: Value = serde_json::from_str(SETPOOL_COMMAND)?;
+        let msg = data
+            .get("STATUS")
+            .and_then(|status| status.as_array())
+            .and_then(|status| status.first())
+            .and_then(|status| status.get("Msg"))
+            .and_then(Value::as_str)
+            .ok_or_else(|| anyhow::anyhow!("missing setpool message"))?;
+        assert!(msg.contains("pool 0 success set to stratum+tcp://10.100.106.101:4444"));
+        assert!(msg.contains("Please reboot miner to make config work."));
+        assert!(msg == "ASC 0 set OK" || msg.contains("success set to"));
         Ok(())
     }
 }
