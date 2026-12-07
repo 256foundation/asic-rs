@@ -185,13 +185,13 @@ applied or started, and `false` when no newer release is available.
 `check_firmware_update()` is an on-demand, read-only check returning installed
 and latest versions and, when resolved, a firmware download source. Bitaxe
 reports the official ESP-Miner OTA image. Braiins v26.04 queries the miner's
-update service. ePIC queries GitHub's latest release
-API, using `epicblockchain/powerplay-antminer` for STM32 UMC boards and
-`epicblockchain/umcos-antminer` for recognized stock control boards. Unknown
-ePIC board identities and legacy VolcMiner Xilinx boards return an error.
-ePIC currently reports versions only;
-the download source is absent because board/model asset selection is not yet
-implemented. GitHub checks require internet access and are subject to its public
+update service. ePIC checks the official GitHub release for the reported model
+and control board. Auto-upgrade supports matching Antminer UMC and stock-board
+system-update ZIPs, as well as ePIC's WhatsMiner M3x/M5x and BlockMiner 520i
+releases. It uses the shared cache and verifies the release size and published
+SHA-256 when available. Antminer UMC versions older than v0.100.3 require the
+vendor's intermediate upgrade before auto-upgrade. GitHub checks require
+internet access and are subject to its public
 API rate limits. An unknown installed version makes `update_available()` return
 `false`, even if the latest version is known.
 ePIC shares concurrent GitHub lookups per repository and caches valid release
