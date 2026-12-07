@@ -5,6 +5,8 @@ pub use listener::MinerListener;
 
 #[cfg(feature = "core")]
 pub use asic_rs_core as core;
+#[cfg(feature = "core")]
+pub use asic_rs_core::data::firmware::{FirmwareCacheConfig, configure_firmware_cache};
 
 #[cfg(feature = "antminer")]
 pub use asic_rs_firmwares_antminer as antminer;

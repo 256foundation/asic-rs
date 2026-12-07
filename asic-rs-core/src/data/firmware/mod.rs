@@ -8,6 +8,7 @@ use tokio::io::AsyncReadExt;
 
 mod cache;
 pub mod miners_tools;
+pub use cache::{FirmwareCacheConfig, configure_firmware_cache};
 
 /// Result of requesting that an aftermarket miner OS restore the manufacturer OS.
 ///
@@ -151,12 +152,15 @@ impl FirmwareImage {
     /// requirements, such as a versioned download URL and published digest.
     /// The future must validate the image before returning it. Concurrent
     /// callers for the same key share successful downloads. Failed downloads
-    /// can be retried. The cache retains up to 16 images and 512 MiB of payloads.
+    /// can be retried. See [`FirmwareCacheConfig`] for storage and limits.
     pub async fn cached_download(
         key: &str,
         download: impl Future<Output = anyhow::Result<Self>>,
     ) -> anyhow::Result<Self> {
-        cache::DOWNLOADS.get_or_download(key, download).await
+        cache::downloads()
+            .await?
+            .get_or_download(key, download)
+            .await
     }
 
     /// Download a public firmware artifact over HTTPS, with a bounded body and

@@ -19,6 +19,14 @@ typedef struct AsicMiner AsicMiner;
 // Library (FFI crate) version as a static C string. Do not free.
 const char *asic_rs_version(void);
 
+// Configure automatic firmware downloads before the first cached download.
+// A null directory uses memory. A zero size disables retention.
+// Returns 0 on success or -1 with `asic_rs_last_error()` on failure.
+//
+// # Safety
+// The directory must be null or point to a valid null-terminated UTF-8 string.
+int32_t asic_rs_configure_firmware_cache(const char *directory, uint64_t max_bytes);
+
 // Returns the last error message for this thread (borrowed; do not free).
 // Copy the message before the next call into the library on this thread:
 // successful operations may clear the error and invalidate this pointer too.
