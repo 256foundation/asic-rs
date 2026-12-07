@@ -241,6 +241,11 @@ impl Miner {
     fn supports_pools_config(&self, py: Python<'_>) -> bool {
         self.with_miner(py, |miner| miner.supports_pools_config())
     }
+    /// Whether this firmware supports native Stratum V2 pool connections.
+    #[getter]
+    fn supports_stratum_v2(&self, py: Python<'_>) -> bool {
+        self.with_miner(py, |miner| miner.supports_stratum_v2())
+    }
     /// Whether this miner supports firmware upgrades through the API.
     #[getter]
     fn supports_upgrade_firmware(&self, py: Python<'_>) -> bool {

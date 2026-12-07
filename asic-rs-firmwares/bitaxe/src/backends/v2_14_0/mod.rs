@@ -560,6 +560,10 @@ impl SetPowerLimit for Bitaxe2140 {
 
 #[async_trait]
 impl SupportsPoolsConfig for Bitaxe2140 {
+    fn supports_stratum_v2(&self) -> bool {
+        true
+    }
+
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()

@@ -55,8 +55,16 @@ impl MinerFirmware for NerdAxeFirmware {
     async fn get_version(ip: IpAddr) -> Option<semver::Version> {
         let (text, _, _) = util::send_web_command(&ip, "/api/system/info").await?;
         let json_data: serde_json::Value = serde_json::from_str(&text).ok()?;
-        let version_str = json_data["version"].as_str()?.trim_start_matches('v');
-        semver::Version::parse(version_str).ok()
+        let version = json_data["version"].as_str()?.trim_start_matches('v');
+        semver::Version::parse(version).ok().or_else(|| {
+            let (base, revision) = version.split('-').next()?.rsplit_once('.')?;
+            if revision.is_empty() || !revision.bytes().all(|byte| byte.is_ascii_digit()) {
+                return None;
+            }
+            semver::Version::parse(base)
+                .ok()
+                .filter(|version| version.build.is_empty())
+        })
     }
 }
 
