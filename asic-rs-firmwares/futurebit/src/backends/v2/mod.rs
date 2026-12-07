@@ -616,11 +616,19 @@ impl GetFans for ApolloV2 {
     }
 }
 
-impl GetPsuFans for ApolloV2 {}
-impl GetPsus for ApolloV2 {}
-impl SupportsTimezoneConfig for ApolloV2 {}
+impl GetPsuFans for ApolloV2 {
+    // [unsupported(get_psu_fans)]: Apollo v2 GraphQL reports miner cooling fans without separate PSU-fan telemetry.
+}
+impl GetPsus for ApolloV2 {
+    // [unsupported(get_psus)]: Apollo v2 GraphQL reports aggregate board power without a separate PSU record.
+}
+impl SupportsTimezoneConfig for ApolloV2 {
+    // [unsupported(supports_timezone_config)]: The Apollo v2 GraphQL settings have no timezone field.
+}
 
-impl GetFluidTemperature for ApolloV2 {}
+impl GetFluidTemperature for ApolloV2 {
+    // [unsupported(get_fluid_temperature)]: Apollo v2 GraphQL has no coolant temperature field.
+}
 
 impl GetWattage for ApolloV2 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -630,9 +638,13 @@ impl GetWattage for ApolloV2 {
 
 impl GetTuningTarget for ApolloV2 {}
 
-impl GetScaledTuningTarget for ApolloV2 {}
+impl GetScaledTuningTarget for ApolloV2 {
+    // [unsupported(get_scaled_tuning_target)]: The Apollo v2 GraphQL schema has no automatic scaling target readback.
+}
 impl GetTuningCapabilities for ApolloV2 {}
-impl GetLightFlashing for ApolloV2 {}
+impl GetLightFlashing for ApolloV2 {
+    // [unsupported(get_light_flashing)]: Apollo v2 GraphQL reports whether the power LED is off without a locate state.
+}
 
 impl GetMessages for ApolloV2 {}
 
@@ -647,7 +659,9 @@ impl GetSessionBestShare for ApolloV2 {}
 
 impl GetOperatingState for ApolloV2 {}
 
-impl GetDevFeeConnected for ApolloV2 {}
+impl GetDevFeeConnected for ApolloV2 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for ApolloV2 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -702,6 +716,7 @@ impl GetPools for ApolloV2 {
 
 #[async_trait]
 impl SetFaultLight for ApolloV2 {
+    // [unsupported(set_fault_light)]: The Apollo v2 GraphQL schema only exposes the steady power LED setting.
     fn supports_set_fault_light(&self) -> bool {
         false
     }
@@ -709,6 +724,7 @@ impl SetFaultLight for ApolloV2 {
 
 #[async_trait]
 impl SetPowerLimit for ApolloV2 {
+    // [unsupported(set_power_limit)]: Apollo v2 settings expose frequency and voltage without a wattage limit.
     fn supports_set_power_limit(&self) -> bool {
         false
     }
@@ -716,6 +732,7 @@ impl SetPowerLimit for ApolloV2 {
 
 #[async_trait]
 impl SupportsPoolsConfig for ApolloV2 {
+    // [unsupported(supports_stratum_v2)]: The Apollo v2 GraphQL pool settings have no documented native Stratum V2 configuration.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -806,6 +823,7 @@ impl ReadLogs for ApolloV2 {
 }
 
 impl FactoryReset for ApolloV2 {
+    // [unsupported(factory_reset)]: The Apollo v2 GraphQL schema has no factory-reset operation.
     fn supports_factory_reset(&self) -> bool {
         false
     }
@@ -838,6 +856,8 @@ impl RestoreStockOs for ApolloV2 {}
 
 #[async_trait]
 impl SupportsScalingConfig for ApolloV2 {
+    // [unsupported(supports_scaling_config)]: The Apollo v2 GraphQL schema has no automatic performance scaling settings.
+    // [unsupported(reset_scaling)]: The Apollo v2 GraphQL schema has no scaling-state reset operation.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -851,6 +871,7 @@ impl SupportsFanConfig for ApolloV2 {}
 
 #[async_trait]
 impl UpgradeFirmware for ApolloV2 {
+    // [unsupported(upgrade_firmware)]: Apollo v2 GraphQL exposes Mcu.update without a caller-supplied firmware image.
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
@@ -872,13 +893,23 @@ impl Validate for ApolloV2 {
     type Firmware = ApolloFirmware;
 }
 
-impl SupportsTemperatureConfig for ApolloV2 {}
-impl GetTuningPercent for ApolloV2 {}
-impl SetHashboardsEnabled for ApolloV2 {}
+impl SupportsTemperatureConfig for ApolloV2 {
+    // [unsupported(supports_temperature_config)]: Apollo v2 GraphQL reports temperatures without configurable miner thermal limits.
+}
+impl GetTuningPercent for ApolloV2 {
+    // [unsupported(get_tuning_percent)]: Apollo v2 settings report operating mode and manual settings without a throttle percentage.
+}
+impl SetHashboardsEnabled for ApolloV2 {
+    // [unsupported(set_hashboards_enabled)]: Apollo v2 GraphQL exposes miner-wide start and stop without per-board control.
+}
 
-impl SetTuningPercent for ApolloV2 {}
+impl SetTuningPercent for ApolloV2 {
+    // [unsupported(set_tuning_percent)]: Apollo v2 GraphQL exposes operating modes and manual settings without percentage-based throttling.
+}
 
-impl SupportsPresets for ApolloV2 {}
+impl SupportsPresets for ApolloV2 {
+    // [unsupported(supports_presets)]: Apollo v2 GraphQL has fixed operating modes without separately named tuning profiles.
+}
 
 #[cfg(test)]
 mod tests {

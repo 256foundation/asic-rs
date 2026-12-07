@@ -439,7 +439,9 @@ impl GetFirmwareVersion for BraiinsV2109 {
     }
 }
 
-impl GetControlBoardVersion for BraiinsV2109 {}
+impl GetControlBoardVersion for BraiinsV2109 {
+    // [unsupported(get_control_board_version)]: The 21.09 and 24.09 GraphQL schemas do not expose the control-board version.
+}
 impl GetTuningCapabilities for BraiinsV2109 {
     fn parse_tuning_capabilities(
         &self,
@@ -576,10 +578,16 @@ impl GetFans for BraiinsV2109 {
     }
 }
 
-impl GetPsuFans for BraiinsV2109 {}
-impl GetPsus for BraiinsV2109 {}
+impl GetPsuFans for BraiinsV2109 {
+    // [unsupported(get_psu_fans)]: The checked-in API reports cooling fans without separate PSU-fan telemetry.
+}
+impl GetPsus for BraiinsV2109 {
+    // [unsupported(get_psus)]: The 21.09 and 24.09 GraphQL schemas have no PSU details.
+}
 
-impl GetFluidTemperature for BraiinsV2109 {}
+impl GetFluidTemperature for BraiinsV2109 {
+    // [unsupported(get_fluid_temperature)]: The GraphQL schema has no documented ambient or coolant temperature field.
+}
 
 impl GetWattage for BraiinsV2109 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -651,7 +659,9 @@ impl GetSessionBestShare for BraiinsV2109 {}
 
 impl GetOperatingState for BraiinsV2109 {}
 
-impl GetDevFeeConnected for BraiinsV2109 {}
+impl GetDevFeeConnected for BraiinsV2109 {
+    // [unsupported(get_devfee_connected)]: The checked-in API has no documented developer-fee pool connection status.
+}
 
 impl GetIsMining for BraiinsV2109 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -734,7 +744,9 @@ impl GetPools for BraiinsV2109 {
     }
 }
 
-impl GetSerialNumber for BraiinsV2109 {}
+impl GetSerialNumber for BraiinsV2109 {
+    // [unsupported(get_serial_number)]: The 21.09 and 24.09 GraphQL schemas expose a hardware ID without a miner serial number.
+}
 
 #[async_trait]
 impl SetFaultLight for BraiinsV2109 {
@@ -913,7 +925,9 @@ impl RestartMining for BraiinsV2109 {
     }
 }
 
-impl RestoreStockOs for BraiinsV2109 {}
+impl RestoreStockOs for BraiinsV2109 {
+    // [unsupported(restore_stock_os)]: The GraphQL schema has no documented stock OS restoration operation.
+}
 
 #[async_trait]
 impl SupportsPoolsConfig for BraiinsV2109 {
@@ -1006,6 +1020,7 @@ impl SupportsPoolsConfig for BraiinsV2109 {
 
 #[async_trait]
 impl SupportsScalingConfig for BraiinsV2109 {
+    // [unsupported(reset_scaling)]: The checked-in API documents DPS settings but no dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1054,10 +1069,16 @@ impl SupportsFanConfig for BraiinsV2109 {
 }
 
 impl SupportsTemperatureConfig for BraiinsV2109 {}
-impl GetTuningPercent for BraiinsV2109 {}
-impl SetTuningPercent for BraiinsV2109 {}
+impl GetTuningPercent for BraiinsV2109 {
+    // [unsupported(get_tuning_percent)]: The checked-in API reports tuning targets without a current manual throttle percentage.
+}
+impl SetTuningPercent for BraiinsV2109 {
+    // [unsupported(set_tuning_percent)]: The GraphQL schema has absolute targets without a percentage-based throttle.
+}
 
-impl SupportsPresets for BraiinsV2109 {}
+impl SupportsPresets for BraiinsV2109 {
+    // [unsupported(supports_presets)]: The GraphQL schema has tuning targets without named, selectable presets.
+}
 
 #[cfg(test)]
 mod tests {

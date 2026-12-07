@@ -571,7 +571,9 @@ impl GetSessionBestShare for VolcMinerV1 {}
 
 impl GetOperatingState for VolcMinerV1 {}
 
-impl GetDevFeeConnected for VolcMinerV1 {}
+impl GetDevFeeConnected for VolcMinerV1 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for VolcMinerV1 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {

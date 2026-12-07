@@ -449,7 +449,9 @@ impl GetMessages for GoldshellV1 {}
 impl GetBestShare for GoldshellV1 {}
 impl GetSessionBestShare for GoldshellV1 {}
 impl GetOperatingState for GoldshellV1 {}
-impl GetDevFeeConnected for GoldshellV1 {}
+impl GetDevFeeConnected for GoldshellV1 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 impl SetFaultLight for GoldshellV1 {
     fn supports_set_fault_light(&self) -> bool {
         false

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the supported devices documentation page from Rust source."""
+"""Generate public device support and developer backend gap reports from Rust source."""
 
 from __future__ import annotations
 
@@ -8,9 +8,11 @@ import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from textwrap import indent
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 DEFAULT_OUTPUT = REPO_ROOT / "docs" / "supported-devices.md"
+BACKEND_OUTPUT = REPO_ROOT / "docs" / "development" / "firmware-backend-gaps.md"
 
 SUPPORT_COLUMNS = [
     ("SupportsPoolsConfig", "supports_pools_config", "Pools Config"),
@@ -29,7 +31,19 @@ SUPPORT_COLUMNS = [
     ("ReadLogs", "supports_read_logs", "Read Logs"),
 ]
 
-SUPPORT_TRAITS = {trait for trait, _, _ in SUPPORT_COLUMNS}
+CAPABILITY_TRAITS = {
+    "Controls": (
+        "SetFaultLight", "SetPowerLimit", "SetHashboardsEnabled", "SetTuningPercent",
+        "Restart", "RestartMining", "Pause", "Resume", "ChangePassword", "FactoryReset",
+        "ReadLogs",
+    ),
+    "Configuration": (
+        "SupportsPoolsConfig", "SupportsScalingConfig", "SupportsTemperatureConfig",
+        "SupportsTimezoneConfig", "SupportsTuningConfig", "SupportsFanConfig", "SupportsPresets",
+    ),
+    "Firmware": ("UpgradeFirmware", "RestoreStockOs"),
+}
+CORE_MINER_TRAITS = REPO_ROOT / "asic-rs-core" / "src" / "traits" / "miner.rs"
 
 
 @dataclass(frozen=True)
@@ -173,26 +187,51 @@ def iter_impl_blocks(text: str) -> tuple[tuple[str, str, str], ...]:
     return tuple(blocks)
 
 
-def collect_backend_supports() -> dict[str, dict[str, str]]:
-    supports: dict[str, dict[str, str]] = {}
-    firmwares_dir = REPO_ROOT / "asic-rs-firmwares"
+def impl_device_limitations(
+    block: str, support: dict[str, str], telemetry_functions: dict[str, str]
+) -> dict[str, str]:
+    limitations = {}
+    for name, reason in re.findall(r"^[ \t]*//[ \t]*\[unsupported\((\w+)\)\]:[ \t]*(.*)$", block, re.M):
+        key = telemetry_functions.get(name, name)
+        if key not in support:
+            key = f"supports_{name}"
+        if key not in support:
+            raise ValueError(f"{name!r} is not tracked for this trait impl")
+        if support[key] != "No":
+            raise ValueError(f"{name} already has unconditional or conditional support")
+        if key in limitations:
+            raise ValueError(f"Duplicate unsupported marker for {key}")
+        limitations[key] = reason.strip()
+    return limitations
 
+
+def collect_backend_supports(
+    methods_by_trait: dict[str, list[str]], telemetry_traits: dict[str, list[str]]
+) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    supports: dict[str, dict[str, str]] = {}
+    device_limitations: dict[str, dict[str, str]] = {}
+    firmwares_dir = REPO_ROOT / "asic-rs-firmwares"
     for path in firmwares_dir.rglob("*.rs"):
         text = read_text(path)
         for trait, target, block in iter_impl_blocks(text):
-            if trait not in SUPPORT_TRAITS:
-                continue
+            support = {}
+            for method in methods_by_trait.get(trait, ()):
+                body = extract_fn_body(block, method)
+                support[method] = "No" if body is None else classify_support_body(body)
+            if trait in telemetry_traits:
+                support[trait] = "Yes" if re.search(r"^\s*(?:async\s+)?fn\s+", block, re.M) else "No"
+            if support:
+                supports.setdefault(target, {}).update(support)
+            try:
+                limitations = impl_device_limitations(
+                    block, support, dict.fromkeys(telemetry_traits.get(trait, ()), trait)
+                )
+            except ValueError as error:
+                raise SystemExit(f"{path.relative_to(REPO_ROOT)} ({trait} for {target}): {error}") from None
+            if limitations:
+                device_limitations.setdefault(target, {}).update(limitations)
 
-            method = next(
-                method_name
-                for trait_name, method_name, _ in SUPPORT_COLUMNS
-                if trait_name == trait
-            )
-            body = extract_fn_body(block, method)
-            value = "No" if body is None else classify_support_body(body)
-            supports.setdefault(target, {})[trait] = value
-
-    return supports
+    return supports, device_limitations
 
 
 def parse_display_string(path: Path) -> str | None:
@@ -248,8 +287,7 @@ def concrete_backend_structs(
     return sorted(set(structs), key=str.casefold)
 
 
-def collect_support_rows() -> tuple[SupportRow, ...]:
-    supports = collect_backend_supports()
+def collect_support_rows(supports: dict[str, dict[str, str]]) -> tuple[SupportRow, ...]:
     rows: list[SupportRow] = []
 
     for crate in sorted((REPO_ROOT / "asic-rs-firmwares").iterdir()):
@@ -261,12 +299,8 @@ def collect_support_rows() -> tuple[SupportRow, ...]:
         firmware = parse_display_string(firmware_rs) or crate.name
 
         for backend in concrete_backend_structs(crate, supports):
-            values = {
-                trait: supports.get(backend, {}).get(trait, "No")
-                for trait, _, _ in SUPPORT_COLUMNS
-            }
             rows.append(
-                SupportRow(make=make, firmware=firmware, backend=backend, support=values)
+                SupportRow(make=make, firmware=firmware, backend=backend, support=supports[backend])
             )
 
     return tuple(
@@ -282,10 +316,10 @@ def support_icon(values: tuple[str, ...]) -> str:
     return ":lucide-list-todo:"
 
 
-def collect_firmware_support_rows() -> tuple[FirmwareSupportRow, ...]:
+def collect_firmware_support_rows(rows: tuple[SupportRow, ...]) -> tuple[FirmwareSupportRow, ...]:
     grouped: dict[str, list[SupportRow]] = {}
 
-    for row in collect_support_rows():
+    for row in rows:
         grouped.setdefault(row.firmware, []).append(row)
 
     rows: list[FirmwareSupportRow] = []
@@ -295,9 +329,9 @@ def collect_firmware_support_rows() -> tuple[FirmwareSupportRow, ...]:
                 firmware=firmware,
                 support={
                     trait: support_icon(
-                        tuple(row.support[trait] for row in support_rows)
+                        tuple(row.support.get(method, "No") for row in support_rows)
                     )
-                    for trait, _, _ in SUPPORT_COLUMNS
+                    for trait, method, _ in SUPPORT_COLUMNS
                 },
             )
         )
@@ -404,6 +438,82 @@ def support_matrix_markdown(rows: tuple[FirmwareSupportRow, ...]) -> str:
     return "\n".join(lines)
 
 
+def backend_gaps_markdown(
+    rows: tuple[SupportRow, ...],
+    groups: dict[str, list[str]],
+    device_limitations: dict[str, dict[str, str]],
+) -> str:
+    headers = ["Firmware family", "Rust backend", *groups, "Device limitations"]
+    table = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    details = []
+    for row in sorted(rows, key=lambda row: (row.firmware.casefold(), natural_sort_key(row.backend))):
+        cells = [table_escape(row.firmware), f"`{row.backend}`"]
+        gaps = []
+        limitation_sections = []
+        already_stock = row.firmware.endswith(" Stock")
+        limitations = device_limitations.get(row.backend, {}).copy()
+        if already_stock:
+            limitations.pop("supports_restore_stock_os", None)
+        for group, keys in groups.items():
+            if already_stock:
+                keys = [key for key in keys if key != "supports_restore_stock_os"]
+            missing = [key for key in keys if row.support.get(key, "No") == "No" and key not in limitations]
+            conditional = [key for key in keys if row.support.get(key) == "Conditional"]
+            cells.append(f"{len(missing)} + {len(conditional)}" if conditional else str(len(missing)))
+            for heading, items in ((group, missing), (f"{group} (conditional)", conditional)):
+                if items:
+                    gaps.append(f"**{heading}**\n\n" + "\n".join(f"- `{key}`" for key in items))
+            limitation_items = []
+            for key in keys:
+                if key in limitations:
+                    reason = limitations[key]
+                    suffix = f" — {reason}" if reason else ""
+                    limitation_items.append(f"- `{key}`{suffix}")
+            if limitation_items:
+                limitation_sections.append(f"**{group}**\n\n" + "\n".join(limitation_items))
+        cells.append(str(len(limitations)))
+        table.append("| " + " | ".join(cells) + " |")
+        if gaps or limitations:
+            details.append("\n".join([
+                '<details markdown="1">', f"<summary>{row.backend}</summary>", "",
+                '=== "Missing capabilities"', "",
+                indent("\n\n".join(gaps) or "No missing capabilities.", "    "), "",
+                '=== "Device limitations"', "",
+                indent("\n\n".join(limitation_sections) or "No recorded device limitations.", "    "),
+                "", "</details>",
+            ]))
+
+    return "\n\n".join([
+        "# Firmware Backend Gaps",
+        "<!-- Generated by scripts/docs/gen_supported_devices.py; do not edit manually. -->",
+        "The table counts gaps per backend. `N + M` means N gaps and M conditional capabilities. "
+        "Expand a backend to see the Rust method and trait names.",
+        "- **Controls, configuration, and Firmware** count `supports_...` methods that return "
+        "`false` or inherit the unsupported default. A runtime expression counts as conditional.\n"
+        "- **Telemetry** counts `CollectData` traits that use defaults for every method. "
+        "An override can still depend on the model or firmware response.\n"
+        "- **Device limitations** counts confirmed hardware or firmware API limitations across "
+        "the entire backend. The gap columns exclude these entries.",
+        "\n".join(table),
+        "## Record a device limitation",
+        "Add `// [unsupported(function_name)]: reason` inside the relevant Rust trait `impl` block. "
+        "The tracker matches controls to their `supports_...` flags. You can use the flag name "
+        "directly when it differs from the function name. Telemetry is tracked by trait. A marker "
+        "on a getter or parser applies to the telemetry entry when the entire trait uses defaults. "
+        "Use markers for verified limitations across all models and firmware versions handled by the backend.",
+        "```rust\n"
+        "// [unsupported(set_power_limit)]: The firmware API has no power-limit control.\n"
+        "// [unsupported(get_psu_fans)]: The PSU has no fan.\n"
+        "```",
+        "Run `python scripts/docs/gen_supported_devices.py` from the repository root to update the report.",
+        "## Gaps by backend",
+        *details,
+    ]) + "\n"
+
+
 def model_family_name(model: ModelEntry) -> str:
     text = model.names[0].replace("_", " ").upper()
     tokens = re.findall(r"[A-Z]*\d[A-Z0-9+.-]*|[A-Z]+", text)
@@ -501,8 +611,8 @@ def exact_models_markdown(makes: tuple[MakeModels, ...]) -> str:
     return "\n".join(lines).rstrip()
 
 
-def build_markdown() -> str:
-    rows = collect_firmware_support_rows()
+def build_markdown(backend_rows: tuple[SupportRow, ...]) -> str:
+    rows = collect_firmware_support_rows(backend_rows)
     makes = collect_make_models()
 
     return (
@@ -546,27 +656,51 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Fail if the output file is not up to date.",
+        help="Fail if a generated report is out of date.",
     )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    output = args.output if args.output.is_absolute() else REPO_ROOT / args.output
-    content = build_markdown()
+    output = REPO_ROOT / args.output
+    core = read_text(CORE_MINER_TRAITS)
+    methods_by_trait = {}
+    for trait in (trait for traits in CAPABILITY_TRAITS.values() for trait in traits):
+        declaration = re.search(rf"^pub trait {trait}\b[^{{]*\{{", core, re.M)
+        if declaration is None:
+            raise ValueError(f"Missing core trait {trait}")
+        start = declaration.end()
+        block = core[start:find_matching_brace(core, start - 1)]
+        methods_by_trait[trait] = re.findall(r"^\s*fn (supports_\w+)\(", block, re.M)
+    telemetry_traits = {}
+    for declaration in re.finditer(r"^pub trait (\w+): CollectData\s*\{", core, re.M):
+        start = declaration.end()
+        block = core[start:find_matching_brace(core, start - 1)]
+        telemetry_traits[declaration[1]] = re.findall(r"^\s*(?:async\s+)?fn (\w+)\(", block, re.M)
+    supports, device_limitations = collect_backend_supports(methods_by_trait, telemetry_traits)
+    rows = collect_support_rows(supports)
+    outputs = {output: build_markdown(rows)}
+    if output == DEFAULT_OUTPUT:
+        groups = {
+            group: [method for trait in traits for method in methods_by_trait[trait]]
+            for group, traits in CAPABILITY_TRAITS.items()
+        }
+        groups["Telemetry"] = list(telemetry_traits)
+        outputs[BACKEND_OUTPUT] = backend_gaps_markdown(rows, groups, device_limitations)
 
-    if args.check:
-        current = output.read_text(encoding="utf-8") if output.exists() else None
-        if current != content:
-            print(f"{output.relative_to(REPO_ROOT)} is not up to date", file=sys.stderr)
-            return 1
-        return 0
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(content, encoding="utf-8", newline="\n")
-    print(f"Wrote {output.relative_to(REPO_ROOT)}")
-    return 0
+    status = 0
+    for path, content in outputs.items():
+        name = path.relative_to(REPO_ROOT) if path.is_relative_to(REPO_ROOT) else path
+        if args.check:
+            if not path.exists() or read_text(path) != content:
+                print(f"{name} is not up to date", file=sys.stderr)
+                status = 1
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8", newline="\n")
+            print(f"Wrote {name}")
+    return status
 
 
 if __name__ == "__main__":

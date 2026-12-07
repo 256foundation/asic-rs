@@ -180,7 +180,9 @@ impl FactoryReset for AvalonQMiner {
     }
 }
 
-impl RestartMining for AvalonQMiner {}
+impl RestartMining for AvalonQMiner {
+    // [unsupported(restart_mining)]: The Avalon Q command reference lists a device reboot without a cgminer-only restart.
+}
 impl RestoreStockOs for AvalonQMiner {}
 
 #[async_trait]
@@ -237,6 +239,7 @@ impl SetPowerLimit for AvalonQMiner {
 
 #[async_trait]
 impl SupportsPoolsConfig for AvalonQMiner {
+    // [unsupported(supports_stratum_v2)]: The Avalon Q reference documents Stratum V1, matching the cgminer pool transport.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -763,7 +766,9 @@ impl GetFans for AvalonQMiner {
     }
 }
 
-impl GetPsuFans for AvalonQMiner {}
+impl GetPsuFans for AvalonQMiner {
+    // [unsupported(get_psu_fans)]: Avalon Q estats reports four chassis fans and separate PSU data without a PSU fan speed.
+}
 impl GetPsus for AvalonQMiner {}
 
 impl GetWattage for AvalonQMiner {
@@ -800,7 +805,9 @@ impl GetTuningTarget for AvalonQMiner {
     }
 }
 
-impl GetScaledTuningTarget for AvalonQMiner {}
+impl GetScaledTuningTarget for AvalonQMiner {
+    // [unsupported(get_scaled_tuning_target)]: Avalon Q estats reports a work mode and level without a scaled target.
+}
 impl GetTuningCapabilities for AvalonQMiner {}
 impl GetLightFlashing for AvalonQMiner {
     fn parse_light_flashing(&self, data: &HashMap<DataField, Value>) -> Option<bool> {
@@ -833,7 +840,9 @@ impl GetFluidTemperature for AvalonQMiner {
 }
 impl GetOperatingState for AvalonQMiner {}
 
-impl GetDevFeeConnected for AvalonQMiner {}
+impl GetDevFeeConnected for AvalonQMiner {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for AvalonQMiner {}
 
@@ -877,6 +886,8 @@ impl GetPools for AvalonQMiner {
 
 #[async_trait]
 impl SupportsScalingConfig for AvalonQMiner {
+    // [unsupported(supports_scaling_config)]: The Avalon Q reference has no configurable scaling step or minimum.
+    // [unsupported(reset_scaling)]: The Avalon Q reference has no command to reset performance scaling.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -910,13 +921,23 @@ impl SupportsFanConfig for AvalonQMiner {
     }
 }
 
-impl SupportsTemperatureConfig for AvalonQMiner {}
-impl GetTuningPercent for AvalonQMiner {}
-impl SetHashboardsEnabled for AvalonQMiner {}
+impl SupportsTemperatureConfig for AvalonQMiner {
+    // [unsupported(supports_temperature_config)]: The Avalon Q reference reports temperatures and allows fan speed control without thermal limit settings.
+}
+impl GetTuningPercent for AvalonQMiner {
+    // [unsupported(get_tuning_percent)]: Avalon Q estats reports a work mode and level without a manual throttle percentage.
+}
+impl SetHashboardsEnabled for AvalonQMiner {
+    // [unsupported(set_hashboards_enabled)]: The Avalon Q has one hashboard and its standby command controls the entire miner.
+}
 
-impl SetTuningPercent for AvalonQMiner {}
+impl SetTuningPercent for AvalonQMiner {
+    // [unsupported(set_tuning_percent)]: The Avalon Q exposes discrete work modes and levels without percentage throttling.
+}
 
-impl SupportsPresets for AvalonQMiner {}
+impl SupportsPresets for AvalonQMiner {
+    // [unsupported(supports_presets)]: The Avalon Q reference documents fixed work modes without separate named tuning profiles.
+}
 
 #[cfg(test)]
 mod tests {

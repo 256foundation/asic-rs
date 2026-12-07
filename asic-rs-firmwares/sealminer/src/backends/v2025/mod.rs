@@ -759,7 +759,9 @@ impl GetOperatingState for SealMinerV2025 {
     }
 }
 
-impl GetDevFeeConnected for SealMinerV2025 {}
+impl GetDevFeeConnected for SealMinerV2025 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for SealMinerV2025 {}
 

@@ -600,11 +600,19 @@ impl GetUptime for WhatsMinerV3 {
     }
 }
 
-impl GetBestShare for WhatsMinerV3 {}
-impl GetSessionBestShare for WhatsMinerV3 {}
-impl GetOperatingState for WhatsMinerV3 {}
+impl GetBestShare for WhatsMinerV3 {
+    // [unsupported(get_best_share)]: API 3.0.5 reports share timing but documents no all-time best share.
+}
+impl GetSessionBestShare for WhatsMinerV3 {
+    // [unsupported(get_session_best_share)]: API 3.0.5 documents no best share for the current session.
+}
+impl GetOperatingState for WhatsMinerV3 {
+    // [unsupported(get_operating_state)]: API 3.0.5 reports working and tuning flags without a whole-miner state.
+}
 
-impl GetDevFeeConnected for WhatsMinerV3 {}
+impl GetDevFeeConnected for WhatsMinerV3 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for WhatsMinerV3 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -701,6 +709,7 @@ impl SetPowerLimit for WhatsMinerV3 {
 }
 #[async_trait]
 impl SupportsPoolsConfig for WhatsMinerV3 {
+    // [unsupported(supports_stratum_v2)]: API 3.0.5 documents Stratum V1 pools and no native Stratum V2 configuration.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -804,10 +813,14 @@ impl FactoryReset for WhatsMinerV3 {
 }
 
 impl RestartMining for WhatsMinerV3 {}
-impl RestoreStockOs for WhatsMinerV3 {}
+impl RestoreStockOs for WhatsMinerV3 {
+    // [unsupported(restore_stock_os)]: API 3.0.5 restores settings only. Replacing firmware requires an image upload.
+}
 
 #[async_trait]
 impl SupportsScalingConfig for WhatsMinerV3 {
+    // [unsupported(supports_scaling_config)]: API 3.0.5 has no configurable scaling step or minimum.
+    // [unsupported(reset_scaling)]: API 3.0.5 has no command to clear scaling state independently.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1353,9 +1366,15 @@ mod integration_tests {
     }
 }
 
-impl SupportsTemperatureConfig for WhatsMinerV3 {}
+impl SupportsTemperatureConfig for WhatsMinerV3 {
+    // [unsupported(supports_temperature_config)]: API 3.0.5 lists fan offsets and anti-freeze thresholds without miner thermal limits.
+}
 impl GetTuningPercent for WhatsMinerV3 {}
-impl SetHashboardsEnabled for WhatsMinerV3 {}
+impl SetHashboardsEnabled for WhatsMinerV3 {
+    // [unsupported(set_hashboards_enabled)]: MicroBT's API controls hashboard power as a group.
+}
 
 impl SetTuningPercent for WhatsMinerV3 {}
-impl SupportsPresets for WhatsMinerV3 {}
+impl SupportsPresets for WhatsMinerV3 {
+    // [unsupported(supports_presets)]: API 3.0.5 documents fixed power modes without named tuning profiles.
+}

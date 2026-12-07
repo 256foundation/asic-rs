@@ -634,7 +634,9 @@ impl GetOperatingState for BraiinsV2507 {
     }
 }
 
-impl GetDevFeeConnected for BraiinsV2507 {}
+impl GetDevFeeConnected for BraiinsV2507 {
+    // [unsupported(get_devfee_connected)]: The checked-in API has no documented developer-fee pool connection status.
+}
 
 impl GetIsMining for BraiinsV2507 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -813,7 +815,9 @@ impl SupportsTimezoneConfig for BraiinsV2507 {
     }
 }
 
-impl GetPsuFans for BraiinsV2507 {}
+impl GetPsuFans for BraiinsV2507 {
+    // [unsupported(get_psu_fans)]: The checked-in API reports cooling fans without separate PSU-fan telemetry.
+}
 impl GetPsus for BraiinsV2507 {}
 
 impl GetMessages for BraiinsV2507 {
@@ -1002,6 +1006,7 @@ impl ReadLogs for BraiinsV2507 {
 }
 
 impl FactoryReset for BraiinsV2507 {
+    // [unsupported(factory_reset)]: The 25.07 OpenAPI does not include a factory-reset action.
     fn supports_factory_reset(&self) -> bool {
         false
     }
@@ -1025,10 +1030,13 @@ impl RestartMining for BraiinsV2507 {
 #[cfg(test)]
 mod restart_mining_tests;
 
-impl RestoreStockOs for BraiinsV2507 {}
+impl RestoreStockOs for BraiinsV2507 {
+    // [unsupported(restore_stock_os)]: The 25.07 OpenAPI has no stock OS restoration operation.
+}
 
 #[async_trait]
 impl SupportsScalingConfig for BraiinsV2507 {
+    // [unsupported(reset_scaling)]: The checked-in API documents DPS settings but no dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1036,6 +1044,7 @@ impl SupportsScalingConfig for BraiinsV2507 {
 
 #[async_trait]
 impl UpgradeFirmware for BraiinsV2507 {
+    // [unsupported(upgrade_firmware)]: The 25.07 OpenAPI has no firmware image upload operation.
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
@@ -1077,8 +1086,12 @@ impl SupportsFanConfig for BraiinsV2507 {
 }
 
 impl SupportsTemperatureConfig for BraiinsV2507 {}
-impl GetTuningPercent for BraiinsV2507 {}
-impl SetTuningPercent for BraiinsV2507 {}
+impl GetTuningPercent for BraiinsV2507 {
+    // [unsupported(get_tuning_percent)]: The checked-in API reports tuning targets without a current manual throttle percentage.
+}
+impl SetTuningPercent for BraiinsV2507 {
+    // [unsupported(set_tuning_percent)]: The 25.07 OpenAPI documents absolute targets without a percentage-based throttle.
+}
 
 impl SupportsPresets for BraiinsV2507 {}
 

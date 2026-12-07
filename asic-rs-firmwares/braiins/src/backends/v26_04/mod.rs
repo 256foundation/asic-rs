@@ -639,7 +639,9 @@ impl GetOperatingState for BraiinsV2604 {
     }
 }
 
-impl GetDevFeeConnected for BraiinsV2604 {}
+impl GetDevFeeConnected for BraiinsV2604 {
+    // [unsupported(get_devfee_connected)]: The checked-in API has no documented developer-fee pool connection status.
+}
 
 impl GetIsMining for BraiinsV2604 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -816,7 +818,9 @@ impl SupportsTimezoneConfig for BraiinsV2604 {
     }
 }
 
-impl GetPsuFans for BraiinsV2604 {}
+impl GetPsuFans for BraiinsV2604 {
+    // [unsupported(get_psu_fans)]: The checked-in API reports cooling fans without separate PSU-fan telemetry.
+}
 impl GetPsus for BraiinsV2604 {}
 
 impl GetMessages for BraiinsV2604 {
@@ -1056,6 +1060,7 @@ impl RestoreStockOs for BraiinsV2604 {
 
 #[async_trait]
 impl SupportsScalingConfig for BraiinsV2604 {
+    // [unsupported(reset_scaling)]: The checked-in API documents DPS settings but no dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1155,7 +1160,9 @@ impl SupportsFanConfig for BraiinsV2604 {
 }
 
 impl SupportsTemperatureConfig for BraiinsV2604 {}
-impl GetTuningPercent for BraiinsV2604 {}
+impl GetTuningPercent for BraiinsV2604 {
+    // [unsupported(get_tuning_percent)]: The checked-in API reports tuning targets without a current manual throttle percentage.
+}
 impl SetTuningPercent for BraiinsV2604 {}
 
 impl SupportsPresets for BraiinsV2604 {}

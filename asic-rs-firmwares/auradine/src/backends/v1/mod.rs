@@ -1061,7 +1061,9 @@ impl GetPsuFans for AuradineV1 {
 }
 impl GetPsus for AuradineV1 {}
 
-impl GetFluidTemperature for AuradineV1 {}
+impl GetFluidTemperature for AuradineV1 {
+    // [unsupported(get_fluid_temperature)]: The 2024 TeraFlux reference documents board and ASIC temperatures without ambient or coolant readings.
+}
 impl SupportsTimezoneConfig for AuradineV1 {}
 
 impl GetWattage for AuradineV1 {
@@ -1122,8 +1124,12 @@ impl GetTuningTarget for AuradineV1 {
     }
 }
 
-impl GetScaledTuningTarget for AuradineV1 {}
-impl GetTuningCapabilities for AuradineV1 {}
+impl GetScaledTuningTarget for AuradineV1 {
+    // [unsupported(get_scaled_tuning_target)]: The 2024 TeraFlux reference reports the selected target without a scaled target.
+}
+impl GetTuningCapabilities for AuradineV1 {
+    // [unsupported(get_tuning_capabilities)]: The 2024 TeraFlux reference gives tuning target examples without factory defaults or accepted tuning ranges.
+}
 impl GetLightFlashing for AuradineV1 {
     fn parse_light_flashing(&self, data: &HashMap<DataField, Value>) -> Option<bool> {
         data.extract_map::<u64, _>(DataField::LightFlashing, |code| code == 3)
@@ -1160,7 +1166,9 @@ impl GetSessionBestShare for AuradineV1 {}
 
 impl GetOperatingState for AuradineV1 {}
 
-impl GetDevFeeConnected for AuradineV1 {}
+impl GetDevFeeConnected for AuradineV1 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for AuradineV1 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -1281,6 +1289,7 @@ impl SetPowerLimit for AuradineV1 {
 
 #[async_trait]
 impl SupportsPoolsConfig for AuradineV1 {
+    // [unsupported(supports_stratum_v2)]: The 2024 TeraFlux reference documents Stratum V1 pool configuration only.
     fn parse_pools_config(
         &self,
         data: &HashMap<ConfigField, Value>,
@@ -1385,6 +1394,7 @@ impl ChangePassword for AuradineV1 {
 }
 
 impl ReadLogs for AuradineV1 {
+    // [unsupported(read_logs)]: The 2024 TeraFlux reference has no log retrieval endpoint.
     fn supports_read_logs(&self) -> bool {
         false
     }
@@ -1416,6 +1426,8 @@ impl RestoreStockOs for AuradineV1 {}
 
 #[async_trait]
 impl SupportsScalingConfig for AuradineV1 {
+    // [unsupported(supports_scaling_config)]: The 2024 TeraFlux reference has no automatic performance scaling settings.
+    // [unsupported(reset_scaling)]: The 2024 TeraFlux reference has no scaling-state reset command.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1453,18 +1465,29 @@ impl SupportsTuningConfig for AuradineV1 {
 
 #[async_trait]
 impl SupportsFanConfig for AuradineV1 {
+    // [unsupported(supports_fan_config)]: The 2024 reference lists fan telemetry and a standby toggle without a fan speed or temperature target setter.
     fn supports_fan_config(&self) -> bool {
         false
     }
 }
 
-impl SupportsTemperatureConfig for AuradineV1 {}
-impl GetTuningPercent for AuradineV1 {}
-impl SetHashboardsEnabled for AuradineV1 {}
+impl SupportsTemperatureConfig for AuradineV1 {
+    // [unsupported(supports_temperature_config)]: The 2024 TeraFlux reference exposes temperature readings without configurable miner thermal limits.
+}
+impl GetTuningPercent for AuradineV1 {
+    // [unsupported(get_tuning_percent)]: The 2024 TeraFlux reference reports mode and absolute targets without a manual throttle percentage.
+}
+impl SetHashboardsEnabled for AuradineV1 {
+    // [unsupported(set_hashboards_enabled)]: The 2024 TeraFlux reference exposes whole-miner standby without individual hashboard control.
+}
 
-impl SetTuningPercent for AuradineV1 {}
+impl SetTuningPercent for AuradineV1 {
+    // [unsupported(set_tuning_percent)]: The 2024 TeraFlux reference configures absolute power and hashrate without percentage throttling.
+}
 
-impl SupportsPresets for AuradineV1 {}
+impl SupportsPresets for AuradineV1 {
+    // [unsupported(supports_presets)]: The 2024 TeraFlux reference documents fixed operating modes without separate named tuning profiles.
+}
 
 #[cfg(test)]
 mod tests {

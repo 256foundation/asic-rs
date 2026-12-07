@@ -601,7 +601,9 @@ impl GetBestShare for WhatsMinerV2 {}
 impl GetSessionBestShare for WhatsMinerV2 {}
 impl GetOperatingState for WhatsMinerV2 {}
 
-impl GetDevFeeConnected for WhatsMinerV2 {}
+impl GetDevFeeConnected for WhatsMinerV2 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for WhatsMinerV2 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -703,6 +705,7 @@ impl SetPowerLimit for WhatsMinerV2 {
 
 #[async_trait]
 impl SupportsPoolsConfig for WhatsMinerV2 {
+    // [unsupported(supports_stratum_v2)]: The API 2.x manuals document Stratum V1 pool configuration only.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -811,6 +814,8 @@ impl RestoreStockOs for WhatsMinerV2 {}
 
 #[async_trait]
 impl SupportsScalingConfig for WhatsMinerV2 {
+    // [unsupported(supports_scaling_config)]: API 2.x documents manual power percentages without scaling steps or minimums.
+    // [unsupported(reset_scaling)]: API 2.2.2 resets manual power percentages without resetting automatic scaling.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1377,9 +1382,17 @@ mod integration_tests {
     }
 }
 
-impl SupportsTemperatureConfig for WhatsMinerV2 {}
-impl GetTuningPercent for WhatsMinerV2 {}
-impl SetHashboardsEnabled for WhatsMinerV2 {}
+impl SupportsTemperatureConfig for WhatsMinerV2 {
+    // [unsupported(supports_temperature_config)]: API 2.x documents target temperature offsets and heating modes without miner thermal limits.
+}
+impl GetTuningPercent for WhatsMinerV2 {
+    // [unsupported(get_tuning_percent)]: API 2.x documents setting the power percentage without a readback field.
+}
+impl SetHashboardsEnabled for WhatsMinerV2 {
+    // [unsupported(set_hashboards_enabled)]: MicroBT's API controls hashboard power as a group.
+}
 
 impl SetTuningPercent for WhatsMinerV2 {}
-impl SupportsPresets for WhatsMinerV2 {}
+impl SupportsPresets for WhatsMinerV2 {
+    // [unsupported(supports_presets)]: API 2.x documents fixed power modes without named tuning profiles.
+}

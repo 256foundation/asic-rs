@@ -1180,11 +1180,15 @@ impl GetFans for PowerPlayV1 {
     }
 }
 
-impl GetPsuFans for PowerPlayV1 {}
+impl GetPsuFans for PowerPlayV1 {
+    // [unsupported(get_psu_fans)]: PowerPlay documents cooling fan speeds without separate PSU-fan telemetry.
+}
 impl GetPsus for PowerPlayV1 {}
 impl GetTuningCapabilities for PowerPlayV1 {}
 
-impl GetFluidTemperature for PowerPlayV1 {}
+impl GetFluidTemperature for PowerPlayV1 {
+    // [unsupported(get_fluid_temperature)]: The PowerPlay schemas document board and chip sensors without coolant telemetry.
+}
 
 impl GetWattage for PowerPlayV1 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -1357,8 +1361,12 @@ impl GetUptime for PowerPlayV1 {
     }
 }
 
-impl GetBestShare for PowerPlayV1 {}
-impl GetSessionBestShare for PowerPlayV1 {}
+impl GetBestShare for PowerPlayV1 {
+    // [unsupported(get_best_share)]: The checked-in PowerPlay pool statistics have no all-time best-share field.
+}
+impl GetSessionBestShare for PowerPlayV1 {
+    // [unsupported(get_session_best_share)]: The checked-in PowerPlay pool statistics have no session best-share field.
+}
 
 impl GetOperatingState for PowerPlayV1 {
     fn parse_operating_state(&self, data: &HashMap<DataField, Value>) -> Option<OperatingState> {
@@ -1427,6 +1435,7 @@ impl SetFaultLight for PowerPlayV1 {
 
 #[async_trait]
 impl SetPowerLimit for PowerPlayV1 {
+    // [unsupported(set_power_limit)]: The PowerPlay 1.22.5 OpenAPI has no wattage-limit operation.
     fn supports_set_power_limit(&self) -> bool {
         false
     }
@@ -1434,6 +1443,7 @@ impl SetPowerLimit for PowerPlayV1 {
 
 #[async_trait]
 impl SupportsPoolsConfig for PowerPlayV1 {
+    // [unsupported(supports_stratum_v2)]: The checked-in PowerPlay pool schemas have no native Stratum V2 configuration.
     fn parse_pools_config(
         &self,
         data: &HashMap<ConfigField, Value>,
@@ -2150,8 +2160,12 @@ impl SupportsTemperatureConfig for PowerPlayV1 {
         Ok(result)
     }
 }
-impl GetTuningPercent for PowerPlayV1 {}
-impl SetTuningPercent for PowerPlayV1 {}
+impl GetTuningPercent for PowerPlayV1 {
+    // [unsupported(get_tuning_percent)]: PowerPlay reports throttle targets in tuning units without a manual throttle percentage.
+}
+impl SetTuningPercent for PowerPlayV1 {
+    // [unsupported(set_tuning_percent)]: The checked-in PowerPlay APIs configure tuning targets without a percentage-based throttle.
+}
 
 impl SupportsPresets for PowerPlayV1 {}
 

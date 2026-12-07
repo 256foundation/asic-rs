@@ -674,7 +674,9 @@ impl GetFans for VnishV120 {
     }
 }
 
-impl GetPsuFans for VnishV120 {}
+impl GetPsuFans for VnishV120 {
+    // [unsupported(get_psu_fans)]: The VNish schema documents PSU temperature and metering without PSU-fan telemetry.
+}
 impl GetPsus for VnishV120 {}
 #[async_trait]
 impl SupportsTimezoneConfig for VnishV120 {
@@ -773,7 +775,9 @@ impl GetWattage for VnishV120 {
 }
 
 // VNish 1.2.x has no manual throttle endpoint; tuning_percent lands in v1_3_0.
-impl GetTuningPercent for VnishV120 {}
+impl GetTuningPercent for VnishV120 {
+    // [unsupported(get_tuning_percent)]: The VNish 1.2.6 and 1.2.7 status schemas have no manual throttle percentage.
+}
 
 impl GetTuningTarget for VnishV120 {
     /// On VNish the active tuning target is the selected autotune preset
@@ -1054,7 +1058,9 @@ impl SetPowerLimit for VnishV120 {
 #[async_trait]
 impl SetHashboardsEnabled for VnishV120 {}
 
-impl SetTuningPercent for VnishV120 {}
+impl SetTuningPercent for VnishV120 {
+    // [unsupported(set_tuning_percent)]: The VNish 1.2.6 and 1.2.7 OpenAPI snapshots have no manual throttle command.
+}
 
 #[async_trait]
 impl SupportsPresets for VnishV120 {
@@ -1088,6 +1094,7 @@ impl SupportsPresets for VnishV120 {
 
 #[async_trait]
 impl SupportsPoolsConfig for VnishV120 {
+    // [unsupported(supports_stratum_v2)]: The checked-in VNish API does not document native Stratum V2 pool configuration.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -1224,6 +1231,7 @@ impl RestoreStockOs for VnishV120 {
 
 #[async_trait]
 impl SupportsScalingConfig for VnishV120 {
+    // [unsupported(reset_scaling)]: The checked-in VNish API documents clearing autotune profiles without a dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }

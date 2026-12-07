@@ -828,7 +828,9 @@ impl GetSessionBestShare for AntMinerV2018 {
 
 impl GetOperatingState for AntMinerV2018 {}
 
-impl GetDevFeeConnected for AntMinerV2018 {}
+impl GetDevFeeConnected for AntMinerV2018 {
+    // [unsupported(get_devfee_connected)]: No devfee on stock.
+}
 
 impl GetIsMining for AntMinerV2018 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -1024,8 +1026,12 @@ impl GetFluidTemperature for AntMinerV2018 {
     }
 }
 
-impl GetPsuFans for AntMinerV2018 {}
-impl GetPsus for AntMinerV2018 {}
+impl GetPsuFans for AntMinerV2018 {
+    // [unsupported(get_psu_fans)]: No PSU telemetry.
+}
+impl GetPsus for AntMinerV2018 {
+    // [unsupported(get_psus)]: No PSU telemetry.
+}
 impl GetTuningCapabilities for AntMinerV2018 {}
 impl SupportsTimezoneConfig for AntMinerV2018 {}
 
@@ -1047,6 +1053,7 @@ impl SetFaultLight for AntMinerV2018 {
 
 #[async_trait]
 impl SetPowerLimit for AntMinerV2018 {
+    // [unsupported(set_power_limit)]: No power control.
     fn supports_set_power_limit(&self) -> bool {
         false
     }
@@ -1054,6 +1061,7 @@ impl SetPowerLimit for AntMinerV2018 {
 
 #[async_trait]
 impl SupportsPoolsConfig for AntMinerV2018 {
+    // [unsupported(supports_stratum_v2)]: No SV2 support.
     fn parse_pools_config(
         &self,
         data: &HashMap<ConfigField, Value>,

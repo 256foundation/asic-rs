@@ -685,7 +685,9 @@ impl GetFans for VnishV130 {
     }
 }
 
-impl GetPsuFans for VnishV130 {}
+impl GetPsuFans for VnishV130 {
+    // [unsupported(get_psu_fans)]: The VNish schema documents PSU temperature and metering without PSU-fan telemetry.
+}
 impl GetPsus for VnishV130 {}
 
 impl GetFluidTemperature for VnishV130 {
@@ -1056,6 +1058,7 @@ impl SupportsPresets for VnishV130 {
 
 #[async_trait]
 impl SupportsPoolsConfig for VnishV130 {
+    // [unsupported(supports_stratum_v2)]: The checked-in VNish API does not document native Stratum V2 pool configuration.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -1194,6 +1197,7 @@ impl RestoreStockOs for VnishV130 {
 
 #[async_trait]
 impl SupportsScalingConfig for VnishV130 {
+    // [unsupported(reset_scaling)]: The checked-in VNish API documents clearing autotune profiles without a dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }

@@ -650,10 +650,14 @@ impl GetFans for BraiinsV2503 {
     }
 }
 
-impl GetPsuFans for BraiinsV2503 {}
+impl GetPsuFans for BraiinsV2503 {
+    // [unsupported(get_psu_fans)]: The checked-in API reports cooling fans without separate PSU-fan telemetry.
+}
 impl GetPsus for BraiinsV2503 {}
 
-impl GetFluidTemperature for BraiinsV2503 {}
+impl GetFluidTemperature for BraiinsV2503 {
+    // [unsupported(get_fluid_temperature)]: The GraphQL schema has no documented ambient or coolant temperature field.
+}
 
 impl GetWattage for BraiinsV2503 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -725,7 +729,9 @@ impl GetSessionBestShare for BraiinsV2503 {}
 
 impl GetOperatingState for BraiinsV2503 {}
 
-impl GetDevFeeConnected for BraiinsV2503 {}
+impl GetDevFeeConnected for BraiinsV2503 {
+    // [unsupported(get_devfee_connected)]: The checked-in API has no documented developer-fee pool connection status.
+}
 
 impl GetIsMining for BraiinsV2503 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -987,7 +993,9 @@ impl RestartMining for BraiinsV2503 {
     }
 }
 
-impl RestoreStockOs for BraiinsV2503 {}
+impl RestoreStockOs for BraiinsV2503 {
+    // [unsupported(restore_stock_os)]: The GraphQL schema has no documented stock OS restoration operation.
+}
 
 #[async_trait]
 impl SupportsPoolsConfig for BraiinsV2503 {
@@ -1080,6 +1088,7 @@ impl SupportsPoolsConfig for BraiinsV2503 {
 
 #[async_trait]
 impl SupportsScalingConfig for BraiinsV2503 {
+    // [unsupported(reset_scaling)]: The checked-in API documents DPS settings but no dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1128,10 +1137,16 @@ impl SupportsFanConfig for BraiinsV2503 {
 }
 
 impl SupportsTemperatureConfig for BraiinsV2503 {}
-impl GetTuningPercent for BraiinsV2503 {}
-impl SetTuningPercent for BraiinsV2503 {}
+impl GetTuningPercent for BraiinsV2503 {
+    // [unsupported(get_tuning_percent)]: The checked-in API reports tuning targets without a current manual throttle percentage.
+}
+impl SetTuningPercent for BraiinsV2503 {
+    // [unsupported(set_tuning_percent)]: The GraphQL schema has absolute targets without a percentage-based throttle.
+}
 
-impl SupportsPresets for BraiinsV2503 {}
+impl SupportsPresets for BraiinsV2503 {
+    // [unsupported(supports_presets)]: The GraphQL schema has tuning targets without named, selectable presets.
+}
 
 #[cfg(test)]
 mod tests {

@@ -407,11 +407,11 @@ impl GetFans for Bitaxe2140 {
     }
 }
 impl GetPsuFans for Bitaxe2140 {
-    // N/A
+    // [unsupported(get_psu_fans)]: AxeOS reports miner cooling fan speeds only.
 }
 impl GetPsus for Bitaxe2140 {}
 impl GetFluidTemperature for Bitaxe2140 {
-    // N/A
+    // [unsupported(get_fluid_temperature)]: AxeOS has no coolant temperature telemetry.
 }
 impl GetWattage for Bitaxe2140 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -480,7 +480,9 @@ impl GetOperatingState for Bitaxe2140 {
     }
 }
 
-impl GetDevFeeConnected for Bitaxe2140 {}
+impl GetDevFeeConnected for Bitaxe2140 {
+    // [unsupported(get_devfee_connected)]: ESP-Miner has no developer-fee pool.
+}
 
 impl GetIsMining for Bitaxe2140 {}
 impl GetPools for Bitaxe2140 {
@@ -554,6 +556,7 @@ impl SetFaultLight for Bitaxe2140 {
 
 #[async_trait]
 impl SetPowerLimit for Bitaxe2140 {
+    // [unsupported(set_power_limit)]: AxeOS exposes frequency and core voltage settings with no wattage limit.
     fn supports_set_power_limit(&self) -> bool {
         false
     }

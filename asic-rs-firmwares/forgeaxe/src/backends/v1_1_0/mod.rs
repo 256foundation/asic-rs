@@ -412,11 +412,11 @@ impl GetFans for Forgeaxe110 {
     }
 }
 impl GetPsuFans for Forgeaxe110 {
-    // N/A
+    // [unsupported(get_psu_fans)]: ForgeOS reports miner cooling fan speed only.
 }
 impl GetPsus for Forgeaxe110 {}
 impl GetFluidTemperature for Forgeaxe110 {
-    // N/A
+    // [unsupported(get_fluid_temperature)]: ForgeOS has no coolant temperature telemetry.
 }
 impl GetWattage for Forgeaxe110 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -486,7 +486,9 @@ impl GetOperatingState for Forgeaxe110 {
     }
 }
 
-impl GetDevFeeConnected for Forgeaxe110 {}
+impl GetDevFeeConnected for Forgeaxe110 {
+    // [unsupported(get_devfee_connected)]: ForgeOS has no developer-fee pool.
+}
 
 impl GetIsMining for Forgeaxe110 {}
 impl GetPools for Forgeaxe110 {
@@ -560,6 +562,7 @@ impl SetFaultLight for Forgeaxe110 {
 
 #[async_trait]
 impl SetPowerLimit for Forgeaxe110 {
+    // [unsupported(set_power_limit)]: ForgeOS exposes frequency and core voltage settings with no wattage limit.
     fn supports_set_power_limit(&self) -> bool {
         false
     }
