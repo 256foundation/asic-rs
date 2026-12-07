@@ -612,7 +612,7 @@ The library shares downloaded firmware images across miners in the same process.
 The cache defaults to in-memory storage. Set a directory to reuse images across
 restarts. The library stores them in an `asic-rs-firmware-v1` subdirectory.
 Firmware that downloads its own updates on the miner, such as LuxOS, uses the
-miner's updater.
+miner’s updater.
 
 Set these variables before launching a program in any language to use a disk
 cache with a 1 GiB budget.
