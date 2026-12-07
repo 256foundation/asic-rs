@@ -52,7 +52,13 @@ impl WebAPIClient for NerdAxeWebAPI {
             match result {
                 Ok(response) => {
                     if response.status().is_success() {
-                        match response.json().await {
+                        let parsed = match (&method, command) {
+                            (&Method::PATCH, "system") | (&Method::POST, "system/restart") => {
+                                response.text().await.map(Value::String)
+                            }
+                            _ => response.json().await,
+                        };
+                        match parsed {
                             Ok(json_data) => return Ok(json_data),
                             Err(e) => {
                                 if attempt == self.retries {

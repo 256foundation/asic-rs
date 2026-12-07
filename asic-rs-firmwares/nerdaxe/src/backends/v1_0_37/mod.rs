@@ -1,6 +1,6 @@
 use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
 
-use anyhow;
+use anyhow::{self, Context, ensure};
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigField, ConfigLocation},
@@ -27,8 +27,9 @@ use asic_rs_makes_nerdaxe::hardware::NerdAxeControlBoard;
 use async_trait::async_trait;
 use macaddr::MacAddr;
 use measurements::{AngularVelocity, Frequency, Power, Temperature, Voltage};
+use reqwest::Method;
 use semver::Version;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use web::NerdAxeWebAPI;
 
@@ -37,6 +38,10 @@ use crate::firmware::NerdAxeFirmware;
 pub mod web;
 
 const MIN_VERSION: Version = Version::new(1, 0, 37);
+const POOL_FIELDS: [(&str, &str); 2] = [
+    ("stratum", "sv2AuthorityPubkey"),
+    ("fallbackStratum", "fallbackSv2AuthorityPubkey"),
+];
 
 #[derive(Debug)]
 pub struct NerdAxeV1037 {
@@ -459,61 +464,51 @@ impl GetDevFeeConnected for NerdAxeV1037 {}
 impl GetIsMining for NerdAxeV1037 {}
 impl GetPools for NerdAxeV1037 {
     fn parse_pools(&self, data: &HashMap<DataField, Value>) -> Vec<PoolGroupData> {
-        let main_url =
-            data.extract_nested_or::<String>(DataField::Pools, "stratumURL", String::new());
-        let main_port = data.extract_nested_or::<u64>(DataField::Pools, "stratumPort", 0);
+        let info = data.get(&DataField::Pools).unwrap_or(&Value::Null);
         let accepted_share = data.extract_nested::<u64>(DataField::Pools, "sharesAccepted");
         let rejected_share = data.extract_nested::<u64>(DataField::Pools, "sharesRejected");
-        let main_user = data.extract_nested::<String>(DataField::Pools, "stratumUser");
-
-        let is_using_fallback =
-            data.extract_nested_or::<bool>(DataField::Pools, "isUsingFallbackStratum", false);
-
-        let main_pool_url = PoolURL {
-            scheme: PoolScheme::StratumV1,
-            host: main_url,
-            port: main_port as u16,
-            pubkey: None,
-        };
-
-        let main_pool_data = PoolData {
-            position: Some(0),
-            url: Some(main_pool_url),
-            accepted_shares: accepted_share,
-            rejected_shares: rejected_share,
-            last_share_time: None,
-            active: Some(!is_using_fallback),
-            alive: None,
-            user: main_user,
-        };
-
-        let fallback_url =
-            data.extract_nested_or::<String>(DataField::Pools, "fallbackStratumURL", String::new());
-        let fallback_port =
-            data.extract_nested_or::<u64>(DataField::Pools, "fallbackStratumPort", 0);
-        let fallback_user = data.extract_nested(DataField::Pools, "fallbackStratumUser");
-        let fallback_pool_url = PoolURL {
-            scheme: PoolScheme::StratumV1,
-            host: fallback_url,
-            port: fallback_port as u16,
-            pubkey: None,
-        };
-
-        let fallback_pool_data = PoolData {
-            position: Some(1),
-            url: Some(fallback_pool_url),
-            accepted_shares: None,
-            rejected_shares: None,
-            last_share_time: None,
-            active: Some(is_using_fallback),
-            alive: None,
-            user: fallback_user,
-        };
+        let is_using_fallback = info["stratum"]["usingFallback"]
+            .as_bool()
+            .or_else(|| info["isUsingFallbackStratum"].as_bool())
+            .unwrap_or_default();
+        let pools = POOL_FIELDS
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, (prefix, key_field))| {
+                let field = |suffix| &info[format!("{prefix}{suffix}")];
+                let host = field("URL").as_str().filter(|host| !host.is_empty())?;
+                let port = u16::try_from(field("Port").as_u64()?).ok()?;
+                let scheme = match field("Protocol").as_u64() {
+                    Some(1) => PoolScheme::StratumV2,
+                    _ if field("TLS").as_bool() == Some(true) => PoolScheme::StratumV1SSL,
+                    _ => PoolScheme::StratumV1,
+                };
+                let pubkey = info[key_field]
+                    .as_str()
+                    .filter(|key| scheme == PoolScheme::StratumV2 && !key.is_empty())
+                    .map(str::to_owned);
+                Some(PoolData {
+                    position: Some(index as u16),
+                    url: Some(PoolURL {
+                        scheme,
+                        host: host.to_owned(),
+                        port,
+                        pubkey,
+                    }),
+                    accepted_shares: accepted_share.filter(|_| index == 0),
+                    rejected_shares: rejected_share.filter(|_| index == 0),
+                    last_share_time: None,
+                    active: Some((index == 1) == is_using_fallback),
+                    alive: None,
+                    user: field("User").as_str().map(str::to_owned),
+                })
+            })
+            .collect();
 
         vec![PoolGroupData {
             name: String::new(),
             quota: 1,
-            pools: vec![main_pool_data, fallback_pool_data],
+            pools,
         }]
     }
 }
@@ -542,13 +537,89 @@ impl SupportsPoolsConfig for NerdAxeV1037 {
         Ok(self
             .get_pools()
             .await
-            .iter()
-            .map(|g| g.clone().into())
+            .into_iter()
+            .map(|group| {
+                let mut config = PoolGroupConfig::from(group);
+                for pool in &mut config.pools {
+                    pool.password.clear();
+                }
+                config
+            })
             .collect())
     }
 
+    async fn set_pools_config(&self, config: Vec<PoolGroupConfig>) -> anyhow::Result<bool> {
+        let pool_count: usize = config.iter().map(|group| group.pools.len()).sum();
+        ensure!(pool_count > 0, "NerdAxe expects at least one pool");
+
+        let mut pools = config.iter().flat_map(|group| &group.pools);
+        let mut settings = json!({});
+        for (prefix, key_field) in POOL_FIELDS {
+            let (host, port, user, password, sv2, tls, key) = if let Some(pool) = pools.next() {
+                ensure!(
+                    !pool.url.host.is_empty() && pool.url.port != 0 && !pool.username.is_empty(),
+                    "NerdAxe pools need a host, port, and username"
+                );
+                let sv2 = pool.url.scheme == PoolScheme::StratumV2;
+                let key = pool
+                    .url
+                    .pubkey
+                    .as_deref()
+                    .filter(|_| sv2)
+                    .unwrap_or_default();
+                const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+                ensure!(
+                    key.is_empty()
+                        || ((40..=52).contains(&key.len())
+                            && key.bytes().all(|b| BASE58.contains(&b))),
+                    "NerdAxe expects an SV2 authority public key in Base58"
+                );
+                let password = if pool.password.is_empty() {
+                    "x"
+                } else {
+                    pool.password.as_str()
+                };
+                (
+                    pool.url.host.as_str(),
+                    pool.url.port,
+                    pool.username.as_str(),
+                    password,
+                    sv2,
+                    pool.url.scheme == PoolScheme::StratumV1SSL,
+                    key,
+                )
+            } else {
+                ("", 0, "", "", false, false, "")
+            };
+            settings[format!("{prefix}URL")] = json!(host);
+            settings[format!("{prefix}Port")] = json!(port);
+            settings[format!("{prefix}User")] = json!(user);
+            settings[format!("{prefix}Password")] = json!(password);
+            settings[format!("{prefix}Protocol")] = json!(u8::from(sv2));
+            settings[format!("{prefix}TLS")] = json!(tls);
+            settings[key_field] = json!(key);
+        }
+        if pool_count > POOL_FIELDS.len() {
+            tracing::info!(
+                miner_ip = %self.ip,
+                pool_limit = POOL_FIELDS.len(),
+                skipped_pools = pool_count - POOL_FIELDS.len(),
+                "NerdAxe pool limit reached, skipping extra pools"
+            );
+        }
+        self.web
+            .send_command("system", false, Some(settings), Method::PATCH)
+            .await?;
+        // A key-only change does not trigger a reconnect on v1.0.37.
+        self.web
+            .send_command("system/restart", false, None, Method::POST)
+            .await
+            .context("NerdAxe pool settings were saved but the restart could not be confirmed")?;
+        Ok(true)
+    }
+
     fn supports_pools_config(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -641,3 +712,107 @@ impl SetHashboardsEnabled for NerdAxeV1037 {}
 
 impl SetTuningPercent for NerdAxeV1037 {}
 impl SupportsPresets for NerdAxeV1037 {}
+
+#[cfg(test)]
+mod tests {
+    use asic_rs_makes_nerdaxe::models::NerdAxeModel;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn reads_sv2_and_replaces_the_pool_list() -> anyhow::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let mut miner = NerdAxeV1037::new(addr.ip(), NerdAxeModel::NerdQAxe);
+        miner.web = NerdAxeWebAPI::new(addr.ip(), addr.port());
+        let key = "9awtMD5KQgvRUh2yFbjVeT7b6hjipWcAsQHd6wEhgtDT9soosna";
+        let info = json!({
+            "stratumURL": "pool.example.com",
+            "stratumPort": 3333,
+            "stratumProtocol": 1,
+            "sv2AuthorityPubkey": key,
+            "stratumUser": "worker",
+            "fallbackStratumURL": "fallback.example.com",
+            "fallbackStratumPort": 3333,
+            "fallbackStratumTLS": true,
+        });
+        let firmware = async {
+            for (expected, response) in [
+                ("GET /api/system/info HTTP/1.1\r\n", info.to_string()),
+                ("PATCH /api/system HTTP/1.1\r\n", String::new()),
+                (
+                    "POST /api/system/restart HTTP/1.1\r\n",
+                    "System will restart shortly.".to_owned(),
+                ),
+            ] {
+                let (stream, _) = listener.accept().await?;
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await?;
+                assert_eq!(line, expected);
+                let mut content_length = 0;
+                loop {
+                    line.clear();
+                    assert!(stream.read_line(&mut line).await? > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(length) = line.strip_prefix("content-length:") {
+                        content_length = length.trim().parse()?;
+                    }
+                }
+                if expected.starts_with("PATCH") {
+                    let mut body = vec![0; content_length];
+                    stream.read_exact(&mut body).await?;
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(&body)?,
+                        json!({
+                            "stratumURL": "pool.example.com",
+                            "stratumPort": 3333,
+                            "stratumUser": "worker",
+                            "stratumPassword": "x",
+                            "stratumProtocol": 1,
+                            "stratumTLS": false,
+                            "sv2AuthorityPubkey": key,
+                            "fallbackStratumURL": "",
+                            "fallbackStratumPort": 0,
+                            "fallbackStratumUser": "",
+                            "fallbackStratumPassword": "",
+                            "fallbackStratumProtocol": 0,
+                            "fallbackStratumTLS": false,
+                            "fallbackSv2AuthorityPubkey": "",
+                        })
+                    );
+                }
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                    response.len()
+                );
+                stream.get_mut().write_all(reply.as_bytes()).await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        let configure = async {
+            let mut config = miner.get_pools_config().await?;
+            let pools = &mut config[0].pools;
+            assert_eq!(
+                pools[0].url.to_string(),
+                format!("stratum2+tcp://pool.example.com:3333/{key}")
+            );
+            assert!(pools[0].password.is_empty());
+            assert_eq!(pools[1].url.scheme, PoolScheme::StratumV1SSL);
+            pools.truncate(1);
+            miner.set_pools_config(config).await
+        };
+        let ((), saved) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(firmware, configure)
+        })
+        .await??;
+        assert!(saved);
+        Ok(())
+    }
+}
