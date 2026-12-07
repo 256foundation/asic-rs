@@ -44,6 +44,7 @@ mod tests {
             let parsed = version.map(|v| Version::parse(v).unwrap());
             let miner = NerdAxe::new(ip, NerdAxeModel::NerdQAxe, parsed);
             assert_eq!(miner.supports_stratum_v2(), expected, "{version:?}");
+            assert_eq!(miner.supports_pools_config(), expected, "{version:?}");
         }
     }
 }
