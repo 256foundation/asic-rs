@@ -93,7 +93,7 @@ fn parse_optional_duration(value: Option<&Bound<'_, PyAny>>) -> PyResult<Option<
     ))
 }
 
-pub(crate) struct FirmwarePath(PathBuf);
+pub(crate) struct FirmwarePath(pub(crate) PathBuf);
 
 impl<'a, 'py> pyo3::FromPyObject<'a, 'py> for FirmwarePath {
     type Error = pyo3::PyErr;

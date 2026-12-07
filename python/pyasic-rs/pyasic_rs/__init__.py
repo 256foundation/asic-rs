@@ -6,6 +6,7 @@ supported controls, and `pyasic_rs.data` / `pyasic_rs.config` provide shared
 Pydantic-compatible models.
 """
 
+from .asic_rs import configure_firmware_cache
 from .config import (
     FanConfig,
     FanMode,
@@ -37,4 +38,5 @@ __all__ = [
     "TuningConfig",
     "TuningTarget",
     "OperatingState",
+    "configure_firmware_cache",
 ]

@@ -606,6 +606,90 @@ if caps.TuningConfig {
 }
 ```
 
+#### Configure Firmware Caching
+
+The library shares downloaded firmware images across miners in the same process.
+The cache defaults to in-memory storage. Set a directory to reuse images across
+restarts. The library stores them in an `asic-rs-firmware-v1` subdirectory.
+Firmware that downloads its own updates on the miner, such as LuxOS, uses the
+miner's updater.
+
+Set these variables before launching a program in any language to use a disk
+cache with a 1 GiB budget.
+
+```sh
+export ASIC_RS_FIRMWARE_CACHE_DIR=/var/cache/asic-rs
+export ASIC_RS_FIRMWARE_CACHE_MAX=1G
+```
+
+`ASIC_RS_FIRMWARE_CACHE_MAX` accepts a byte count or a binary size such as
+`512M`, `1G`, or `1GiB`. Set it to `0` to disable retention. The variables
+can be set independently. The cache reads them on the first download.
+Explicit library configuration takes precedence and must be set before the
+first cached download.
+
+<!-- asic-rs-example:firmware-cache rust -->
+
+```rust
+use asic_rs::{FirmwareCacheConfig, configure_firmware_cache};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    configure_firmware_cache(FirmwareCacheConfig {
+        directory: Some("/var/cache/asic-rs".into()),
+        max_bytes: 1024 * 1024 * 1024,
+    })?;
+    Ok(())
+}
+```
+
+<!-- asic-rs-example:firmware-cache python -->
+
+```python
+from pyasic_rs import configure_firmware_cache
+
+configure_firmware_cache(
+    directory="/var/cache/asic-rs",
+    max_bytes=1024**3,
+)
+```
+
+The Go bindings use the environment. You can also set the variables at startup.
+
+<!-- asic-rs-example:firmware-cache go -->
+
+```go
+package main
+
+import (
+    "log"
+    "os"
+)
+
+func main() {
+    if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_DIR", "/var/cache/asic-rs"); err != nil {
+        log.Fatal(err)
+    }
+    if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_MAX", "1G"); err != nil {
+        log.Fatal(err)
+    }
+}
+```
+
+<!-- asic-rs-example:firmware-cache c -->
+
+```c
+#include <stdio.h>
+#include "asic_rs_ffi.h"
+
+int main(void) {
+    if (asic_rs_configure_firmware_cache("/var/cache/asic-rs", 1024ULL * 1024 * 1024) != 0) {
+        fprintf(stderr, "%s\n", asic_rs_last_error());
+        return 1;
+    }
+    return 0;
+}
+```
+
 ### Python Data Models
 
 Python data/config classes are backed by Rust structs and implement a
