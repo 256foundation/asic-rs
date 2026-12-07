@@ -852,7 +852,9 @@ impl GetSessionBestShare for AntMinerV2020 {
 
 impl GetOperatingState for AntMinerV2020 {}
 
-impl GetDevFeeConnected for AntMinerV2020 {}
+impl GetDevFeeConnected for AntMinerV2020 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for AntMinerV2020 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {

@@ -988,7 +988,9 @@ impl GetFluidTemperature for AvalonAMiner {
 }
 impl GetOperatingState for AvalonAMiner {}
 
-impl GetDevFeeConnected for AvalonAMiner {}
+impl GetDevFeeConnected for AvalonAMiner {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for AvalonAMiner {}
 

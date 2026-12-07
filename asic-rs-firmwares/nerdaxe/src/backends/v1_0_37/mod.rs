@@ -422,9 +422,13 @@ impl GetFans for NerdAxeV1037 {
         })
     }
 }
-impl GetPsuFans for NerdAxeV1037 {}
+impl GetPsuFans for NerdAxeV1037 {
+    // [unsupported(get_psu_fans)]: NerdAxe firmware reports onboard cooling fan speeds only.
+}
 impl GetPsus for NerdAxeV1037 {}
-impl GetFluidTemperature for NerdAxeV1037 {}
+impl GetFluidTemperature for NerdAxeV1037 {
+    // [unsupported(get_fluid_temperature)]: NerdAxe firmware has no coolant temperature telemetry.
+}
 impl GetWattage for NerdAxeV1037 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
         data.extract_map::<f64, _>(DataField::Wattage, Power::from_watts)
@@ -475,7 +479,9 @@ impl GetSessionBestShare for NerdAxeV1037 {
 }
 impl GetOperatingState for NerdAxeV1037 {}
 
-impl GetDevFeeConnected for NerdAxeV1037 {}
+impl GetDevFeeConnected for NerdAxeV1037 {
+    // [unsupported(get_devfee_connected)]: NerdAxe firmware has no developer-fee pool.
+}
 
 impl GetIsMining for NerdAxeV1037 {}
 impl GetPools for NerdAxeV1037 {

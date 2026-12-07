@@ -665,7 +665,9 @@ impl GetFans for BraiinsV2505 {
     }
 }
 
-impl GetPsuFans for BraiinsV2505 {}
+impl GetPsuFans for BraiinsV2505 {
+    // [unsupported(get_psu_fans)]: The checked-in API reports cooling fans without separate PSU-fan telemetry.
+}
 impl GetPsus for BraiinsV2505 {}
 
 impl GetFluidTemperature for BraiinsV2505 {}
@@ -740,7 +742,9 @@ impl GetSessionBestShare for BraiinsV2505 {}
 
 impl GetOperatingState for BraiinsV2505 {}
 
-impl GetDevFeeConnected for BraiinsV2505 {}
+impl GetDevFeeConnected for BraiinsV2505 {
+    // [unsupported(get_devfee_connected)]: The checked-in API has no documented developer-fee pool connection status.
+}
 
 impl GetIsMining for BraiinsV2505 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -1002,7 +1006,9 @@ impl RestartMining for BraiinsV2505 {
     }
 }
 
-impl RestoreStockOs for BraiinsV2505 {}
+impl RestoreStockOs for BraiinsV2505 {
+    // [unsupported(restore_stock_os)]: The GraphQL schema has no documented stock OS restoration operation.
+}
 
 #[async_trait]
 impl SupportsPoolsConfig for BraiinsV2505 {
@@ -1094,6 +1100,7 @@ impl SupportsPoolsConfig for BraiinsV2505 {
 
 #[async_trait]
 impl SupportsScalingConfig for BraiinsV2505 {
+    // [unsupported(reset_scaling)]: The checked-in API documents DPS settings but no dedicated scaling-state reset.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1142,10 +1149,16 @@ impl SupportsFanConfig for BraiinsV2505 {
 }
 
 impl SupportsTemperatureConfig for BraiinsV2505 {}
-impl GetTuningPercent for BraiinsV2505 {}
-impl SetTuningPercent for BraiinsV2505 {}
+impl GetTuningPercent for BraiinsV2505 {
+    // [unsupported(get_tuning_percent)]: The checked-in API reports tuning targets without a current manual throttle percentage.
+}
+impl SetTuningPercent for BraiinsV2505 {
+    // [unsupported(set_tuning_percent)]: The GraphQL schema has absolute targets without a percentage-based throttle.
+}
 
-impl SupportsPresets for BraiinsV2505 {}
+impl SupportsPresets for BraiinsV2505 {
+    // [unsupported(supports_presets)]: The GraphQL schema has tuning targets without named, selectable presets.
+}
 
 #[cfg(test)]
 mod tests {

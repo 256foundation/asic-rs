@@ -537,7 +537,9 @@ impl GetBestShare for WhatsMinerV1 {}
 impl GetSessionBestShare for WhatsMinerV1 {}
 impl GetOperatingState for WhatsMinerV1 {}
 
-impl GetDevFeeConnected for WhatsMinerV1 {}
+impl GetDevFeeConnected for WhatsMinerV1 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for WhatsMinerV1 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
@@ -622,6 +624,7 @@ impl SetPowerLimit for WhatsMinerV1 {
 
 #[async_trait]
 impl SupportsPoolsConfig for WhatsMinerV1 {
+    // [unsupported(supports_stratum_v2)]: The API 1.3.11 manual documents Stratum V1 pool configuration only.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -680,6 +683,8 @@ impl RestoreStockOs for WhatsMinerV1 {}
 
 #[async_trait]
 impl SupportsScalingConfig for WhatsMinerV1 {
+    // [unsupported(supports_scaling_config)]: API 1.3.11 documents manual power percentages without scaling steps or minimums.
+    // [unsupported(reset_scaling)]: API 1.3.11 documents no command to reset automatic scaling.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -974,9 +979,17 @@ mod integration_tests {
     }
 }
 
-impl SupportsTemperatureConfig for WhatsMinerV1 {}
-impl GetTuningPercent for WhatsMinerV1 {}
-impl SetHashboardsEnabled for WhatsMinerV1 {}
+impl SupportsTemperatureConfig for WhatsMinerV1 {
+    // [unsupported(supports_temperature_config)]: API 1.3.11 documents preheating without configurable miner thermal limits.
+}
+impl GetTuningPercent for WhatsMinerV1 {
+    // [unsupported(get_tuning_percent)]: API 1.3.11 documents setting the power percentage without a readback field.
+}
+impl SetHashboardsEnabled for WhatsMinerV1 {
+    // [unsupported(set_hashboards_enabled)]: MicroBT's API controls hashboard power as a group.
+}
 
 impl SetTuningPercent for WhatsMinerV1 {}
-impl SupportsPresets for WhatsMinerV1 {}
+impl SupportsPresets for WhatsMinerV1 {
+    // [unsupported(supports_presets)]: API 1.3.11 documents fixed power modes without named tuning profiles.
+}

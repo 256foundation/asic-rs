@@ -753,7 +753,9 @@ impl GetSessionBestShare for ElphapexV1 {}
 
 impl GetOperatingState for ElphapexV1 {}
 
-impl GetDevFeeConnected for ElphapexV1 {}
+impl GetDevFeeConnected for ElphapexV1 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for ElphapexV1 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {

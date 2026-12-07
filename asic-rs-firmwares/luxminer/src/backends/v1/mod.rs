@@ -1288,7 +1288,9 @@ impl GetTuningCapabilities for LuxMinerV1 {
     }
 }
 
-impl SupportsTimezoneConfig for LuxMinerV1 {}
+impl SupportsTimezoneConfig for LuxMinerV1 {
+    // [unsupported(supports_timezone_config)]: The LuxOS API documents no miner timezone settings.
+}
 
 impl GetPsuFans for LuxMinerV1 {
     fn parse_psu_fans(&self, data: &HashMap<DataField, Value>) -> Vec<FanData> {
@@ -1437,6 +1439,8 @@ impl SetPowerLimit for LuxMinerV1 {
 
 #[async_trait]
 impl SupportsPoolsConfig for LuxMinerV1 {
+    // [unsupported(supports_stratum_v2)]: The LuxOS API documents no native Stratum V2 pool connections.
+
     fn parse_pools_config(
         &self,
         data: &HashMap<ConfigField, Value>,
@@ -1533,6 +1537,7 @@ impl Resume for LuxMinerV1 {
 }
 
 impl ChangePassword for LuxMinerV1 {
+    // [unsupported(change_password)]: The LuxOS API documents no device password management.
     fn supports_change_password(&self) -> bool {
         false
     }
@@ -1621,6 +1626,8 @@ impl RestoreStockOs for LuxMinerV1 {
 
 #[async_trait]
 impl SupportsScalingConfig for LuxMinerV1 {
+    // [unsupported(reset_scaling)]: The LuxOS API documents no independent reset of active thermal scaling state.
+    // [unsupported(supports_scaling_config)]: LuxOS exposes thermal scaling bounds but documents no configurable thermal scaling step size.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1628,6 +1635,7 @@ impl SupportsScalingConfig for LuxMinerV1 {
 
 #[async_trait]
 impl UpgradeFirmware for LuxMinerV1 {
+    // [unsupported(upgrade_firmware)]: LuxOS documents branch-based updates without a caller-supplied firmware image.
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
@@ -1743,10 +1751,14 @@ impl SupportsTemperatureConfig for LuxMinerV1 {
         true
     }
 }
-impl GetTuningPercent for LuxMinerV1 {}
+impl GetTuningPercent for LuxMinerV1 {
+    // [unsupported(get_tuning_percent)]: The LuxOS API reports profiles and wattage targets without a manual tuning percentage.
+}
 impl SetHashboardsEnabled for LuxMinerV1 {}
 
-impl SetTuningPercent for LuxMinerV1 {}
+impl SetTuningPercent for LuxMinerV1 {
+    // [unsupported(set_tuning_percent)]: The LuxOS API accepts profiles and wattage targets without a manual percentage target.
+}
 
 #[async_trait]
 impl SupportsPresets for LuxMinerV1 {

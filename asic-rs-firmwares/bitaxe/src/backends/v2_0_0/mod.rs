@@ -428,11 +428,11 @@ impl GetFans for Bitaxe200 {
     }
 }
 impl GetPsuFans for Bitaxe200 {
-    // N/A
+    // [unsupported(get_psu_fans)]: AxeOS reports miner cooling fan speeds only.
 }
 impl GetPsus for Bitaxe200 {}
 impl GetFluidTemperature for Bitaxe200 {
-    // N/A
+    // [unsupported(get_fluid_temperature)]: AxeOS has no coolant temperature telemetry.
 }
 impl GetWattage for Bitaxe200 {
     fn parse_wattage(&self, data: &HashMap<DataField, Value>) -> Option<Power> {
@@ -502,7 +502,9 @@ impl GetOperatingState for Bitaxe200 {
     }
 }
 
-impl GetDevFeeConnected for Bitaxe200 {}
+impl GetDevFeeConnected for Bitaxe200 {
+    // [unsupported(get_devfee_connected)]: ESP-Miner has no developer-fee pool.
+}
 
 impl GetIsMining for Bitaxe200 {}
 impl GetPools for Bitaxe200 {
@@ -576,6 +578,7 @@ impl SetFaultLight for Bitaxe200 {
 
 #[async_trait]
 impl SetPowerLimit for Bitaxe200 {
+    // [unsupported(set_power_limit)]: AxeOS exposes frequency and core voltage settings with no wattage limit.
     fn supports_set_power_limit(&self) -> bool {
         false
     }
@@ -583,6 +586,7 @@ impl SetPowerLimit for Bitaxe200 {
 
 #[async_trait]
 impl SupportsPoolsConfig for Bitaxe200 {
+    // [unsupported(supports_stratum_v2)]: ESP-Miner first added Stratum V2 in the 2.14 release series.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()

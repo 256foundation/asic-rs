@@ -11,6 +11,8 @@ nav = [
   {"API Guide" = "api.md"},
   {"Development" = [
     {"Documentation Workflow" = "development/documentation.md"},
+    {"Firmware Backend Gaps" = "development/firmware-backend-gaps.md"},
+    {"Miner Support Review Guidelines" = "development/miner-support-review-guidelines.md"},
   ]},
   {"Rust API" = "https://docs.rs/asic-rs"},
   {"Python Package" = "https://pypi.org/project/pyasic-rs"},

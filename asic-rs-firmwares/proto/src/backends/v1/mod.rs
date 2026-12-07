@@ -650,8 +650,9 @@ impl GetTuningTarget for ProtoV1 {
 
 impl GetScaledTuningTarget for ProtoV1 {}
 impl GetTuningCapabilities for ProtoV1 {}
-// No endpoint reports locate-LED state, so it's set-only.
-impl GetLightFlashing for ProtoV1 {}
+impl GetLightFlashing for ProtoV1 {
+    // [unsupported(get_light_flashing)]: The Proto API can set the locate LED but exposes no readback.
+}
 
 /// Map a Proto error `source` (plus its slot) onto the shared component type.
 fn message_component(source: &str, slot: u64) -> Option<MinerComponent> {
@@ -731,7 +732,9 @@ impl GetOperatingState for ProtoV1 {
     }
 }
 
-impl GetDevFeeConnected for ProtoV1 {}
+impl GetDevFeeConnected for ProtoV1 {
+    // [unsupported(get_devfee_connected)]: Stock firmware has no developer-fee pool.
+}
 
 impl GetIsMining for ProtoV1 {
     fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
