@@ -7,6 +7,7 @@ use semver::Version;
 use tokio::io::AsyncReadExt;
 
 mod cache;
+pub mod miners_tools;
 
 /// Result of requesting that an aftermarket miner OS restore the manufacturer OS.
 ///

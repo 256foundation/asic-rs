@@ -3,7 +3,7 @@ use asic_rs_core::data::firmware::FirmwareImage;
 use sha2::{Digest, Sha256};
 
 pub const MAX_PACKAGE_SIZE: usize = 128 * 1024 * 1024;
-const CONTAINER_BYTES: usize = 6812;
+pub(super) const CONTAINER_BYTES: usize = 6812;
 const MEMBER_HEADER_BYTES: usize = 184;
 const LEGACY_HEADER_BYTES: usize = 32;
 const CONTAINER_MAGIC: u32 = 0xae640a3f;
@@ -282,6 +282,63 @@ fn member(data: &[u8], descriptor: &[u8]) -> Result<FirmwareMember> {
     })
 }
 
+fn descriptors(data: &[u8], package_size: usize) -> Result<&[[u8; 104]]> {
+    ensure!(
+        (CONTAINER_BYTES..=MAX_PACKAGE_SIZE).contains(&package_size),
+        "combined firmware must be between 6812 bytes and 128 MiB"
+    );
+    let header = data
+        .get(..CONTAINER_BYTES)
+        .context("truncated combined firmware header")?;
+    check_header(header)?;
+    ensure!(
+        u32_at(header, 16)? as usize == package_size - CONTAINER_BYTES,
+        "combined payload length mismatch"
+    );
+    let count = u32_at(header, 20)? as usize;
+    ensure!(
+        (1..=64).contains(&count),
+        "invalid firmware descriptor count"
+    );
+    Ok(header[24..24 + count * 104].as_chunks::<104>().0)
+}
+
+pub(super) fn supports_platform(
+    header: &[u8],
+    package_size: usize,
+    platform: &str,
+    version: Option<u8>,
+) -> Result<bool> {
+    if u32_at(header, 0)? != CONTAINER_MAGIC {
+        return Ok(false);
+    }
+    for descriptor in descriptors(header, package_size)? {
+        let member_platform = selector(&descriptor[16..32])?;
+        let chip = selector(&descriptor[..16])?;
+        let generation = u32_at(descriptor, 40)?;
+        if platform.eq_ignore_ascii_case(member_platform)
+            && match platform {
+                "h616" => match version {
+                    Some(0) => generation < 2,
+                    Some(version) => generation == u32::from(version),
+                    None => generation <= 2,
+                },
+                _ => generation < 2,
+            }
+        {
+            return Ok(true);
+        }
+        if platform == "h6"
+            && member_platform.eq_ignore_ascii_case("h6os")
+            && matches!(chip, "" | "0")
+            && generation < 2
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 pub(super) fn inspect(data: &[u8]) -> Result<FirmwareInspection> {
     ensure!(data.len() <= MAX_PACKAGE_SIZE, "firmware exceeds 128 MiB");
     if u32_at(data, 0)? != CONTAINER_MAGIC {
@@ -301,22 +358,8 @@ pub(super) fn inspect(data: &[u8]) -> Result<FirmwareInspection> {
             sha256: hex::encode(Sha256::digest(data)),
         });
     }
-    ensure!(
-        (CONTAINER_BYTES..=MAX_PACKAGE_SIZE).contains(&data.len()),
-        "combined firmware must be between 6812 bytes and 128 MiB"
-    );
-    check_header(&data[..CONTAINER_BYTES])?;
-    ensure!(
-        u32_at(data, 16)? as usize == data.len() - CONTAINER_BYTES,
-        "combined payload length mismatch"
-    );
-    let count = u32_at(data, 20)? as usize;
-    ensure!(
-        (1..=64).contains(&count),
-        "invalid firmware descriptor count"
-    );
-    let (descriptors, _) = data[24..24 + count * 104].as_chunks::<104>();
-    let mut ranges = Vec::with_capacity(count);
+    let descriptors = descriptors(data, data.len())?;
+    let mut ranges = Vec::with_capacity(descriptors.len());
     for descriptor in descriptors {
         let range = member_range(descriptor, data.len())?;
         ranges.push((range.start, range.end));
@@ -426,5 +469,55 @@ impl Package {
             filename,
             self.bytes[member.offset..member.offset + member.length].to_vec(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn identifies_supported_boards_from_bundle_headers() -> Result<()> {
+        fn header(platforms: &[(&[u8], u8)]) -> Vec<u8> {
+            let mut header = vec![0; CONTAINER_BYTES];
+            header[..4].copy_from_slice(&CONTAINER_MAGIC.to_le_bytes());
+            header[16..20].copy_from_slice(&1_u32.to_le_bytes());
+            header[20..24].copy_from_slice(&(platforms.len() as u32).to_le_bytes());
+            for (index, (platform, generation)) in platforms.iter().enumerate() {
+                let descriptor = 24 + index * 104;
+                let start = descriptor + 16;
+                header[start..start + platform.len()].copy_from_slice(platform);
+                header[descriptor + 40] = *generation;
+            }
+            let end = CONTAINER_BYTES - 4;
+            let crc = !crc32fast::hash(&header[..end]);
+            header[end..].copy_from_slice(&crc.to_le_bytes());
+            header
+        }
+
+        let size = CONTAINER_BYTES + 1;
+        let newer = header(&[(b"h616", 0)]);
+        let older = header(&[(b"h3", 0), (b"h6os", 0), (b"h616", 0)]);
+        for platform in ["h3", "h6", "h6os"] {
+            assert!(!supports_platform(&newer, size, platform, None)?);
+            assert!(supports_platform(&older, size, platform, None)?);
+        }
+        assert!(supports_platform(&newer, size, "h616", None)?);
+        assert!(supports_platform(&newer, size, "h616", Some(0))?);
+        assert!(!supports_platform(&newer, size, "h616", Some(2))?);
+        assert!(!supports_platform(
+            &header(&[(b"h616", 2)]),
+            size,
+            "h616",
+            Some(0)
+        )?);
+        assert!(supports_platform(
+            &header(&[(b"h616", 2)]),
+            size,
+            "h616",
+            Some(2)
+        )?);
+        assert!(supports_platform(&older[..CONTAINER_BYTES - 1], size, "h3", None).is_err());
+        Ok(())
     }
 }

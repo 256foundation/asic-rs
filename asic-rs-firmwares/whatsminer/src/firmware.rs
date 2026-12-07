@@ -24,6 +24,8 @@ pub use crate::backends::shared::update::{
 };
 use crate::backends::v3;
 
+pub(crate) mod microbt;
+
 #[derive(Default, Debug)]
 pub struct WhatsMinerFirmware {}
 
