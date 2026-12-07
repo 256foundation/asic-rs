@@ -1,13 +1,23 @@
-use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    str::FromStr,
+    time::Duration,
+};
 
-use anyhow;
+use anyhow::{Context, bail};
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
+        fan::FanConfig,
         pools::{PoolConfig, PoolGroupConfig},
+        preset::PresetInfo,
+        temperature::TemperatureConfig,
+        tuning::TuningConfig,
     },
     data::{
         board::{BoardData, ChipData, MinerControlBoard},
+        capabilities::{PowerTuningCapabilities, PresetTuningCapabilities, TuningCapabilities},
         collector::{
             DataCollector, DataExtensions, DataExtractor, DataField, DataLocation, get_by_pointer,
         },
@@ -18,14 +28,18 @@ use asic_rs_core::{
         hashrate::{HashRate, HashRateUnit},
         message::{MessageSeverity, MinerComponent, MinerMessage},
         miner::TuningTarget,
+        operating_state::OperatingState,
         pool::{PoolData, PoolGroupData, PoolURL},
+        psu::PsuData,
+        share::parse_share_difficulty,
     },
     traits::{miner::*, model::MinerModel},
+    util::DEFAULT_RPC_TIMEOUT,
 };
 use asic_rs_makes_antminer::hardware::AntMinerControlBoard;
 use async_trait::async_trait;
 use macaddr::MacAddr;
-use measurements::{AngularVelocity, Frequency, Power, Temperature, Voltage};
+use measurements::{AngularVelocity, Current, Frequency, Power, Temperature, Voltage};
 use serde_json::Value;
 
 use crate::{backends::v1::rpc::LUXMinerRPCAPI, firmware::LuxMinerFirmware};
@@ -41,10 +55,11 @@ pub struct LuxMinerV1 {
 
 impl LuxMinerV1 {
     pub fn new(ip: IpAddr, model: impl MinerModel) -> Self {
+        let algorithm = model.hash_algorithm();
         LuxMinerV1 {
             ip,
             rpc: LUXMinerRPCAPI::new(ip),
-            device_info: DeviceInfo::new(model, LuxMinerFirmware::default(), HashAlgorithm::SHA256),
+            device_info: DeviceInfo::new(model, LuxMinerFirmware::default(), algorithm),
         }
     }
 
@@ -66,7 +81,8 @@ impl LuxMinerV1 {
     fn parse_f64(value: &Value) -> Option<f64> {
         value
             .as_f64()
-            .or_else(|| value.as_str().and_then(|s| s.parse().ok()))
+            .or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))
+            .filter(|value| value.is_finite())
     }
 
     fn parse_quota(value: Option<&Value>) -> u32 {
@@ -192,7 +208,65 @@ impl GetConfigsLocations for LuxMinerV1 {
             parameters: None,
         };
 
+        const RPC_TEMPCTRL: MinerCommand = MinerCommand::RPC {
+            command: "tempctrl",
+            parameters: None,
+        };
+
         match data_field {
+            ConfigField::Fan => vec![
+                (
+                    RPC_TEMPCTRL,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/TEMPCTRL/0"),
+                        tag: Some("temperature"),
+                    },
+                ),
+                (
+                    MinerCommand::RPC {
+                        command: "fans",
+                        parameters: None,
+                    },
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some(""),
+                        tag: Some("fans"),
+                    },
+                ),
+            ],
+            ConfigField::Temperature => vec![
+                (
+                    RPC_TEMPCTRL,
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/TEMPCTRL/0"),
+                        tag: Some("thresholds"),
+                    },
+                ),
+                (
+                    MinerCommand::RPC {
+                        command: "config",
+                        parameters: None,
+                    },
+                    ConfigExtractor {
+                        func: get_by_pointer,
+                        key: Some("/CONFIG/0/Cooling"),
+                        tag: Some("cooling"),
+                    },
+                ),
+            ],
+            ConfigField::Tuning => vec![(
+                MinerCommand::RPC {
+                    command: "config",
+                    parameters: None,
+                },
+                ConfigExtractor {
+                    func: get_by_pointer,
+                    key: Some("/CONFIG/0"),
+                    tag: None,
+                },
+            )],
             ConfigField::Pools => vec![
                 (
                     RPC_GROUPS,
@@ -231,11 +305,6 @@ impl GetDataLocations for LuxMinerV1 {
 
         const RPC_STATS: MinerCommand = MinerCommand::RPC {
             command: "stats",
-            parameters: None,
-        };
-
-        const RPC_SUMMARY: MinerCommand = MinerCommand::RPC {
-            command: "summary",
             parameters: None,
         };
 
@@ -279,7 +348,59 @@ impl GetDataLocations for LuxMinerV1 {
             parameters: None,
         };
 
+        const RPC_SUMMARY: MinerCommand = MinerCommand::RPC {
+            command: "summary",
+            parameters: None,
+        };
+
+        const RPC_PSUGET: MinerCommand = MinerCommand::RPC {
+            command: "psuget",
+            parameters: None,
+        };
+
         match data_field {
+            DataField::BestShare => vec![(
+                RPC_SUMMARY,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some("/SUMMARY/0/Best Share"),
+                    tag: None,
+                },
+            )],
+            DataField::SessionBestShare => vec![(
+                RPC_SUMMARY,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some("/SUMMARY/0"),
+                    tag: None,
+                },
+            )],
+            DataField::Psus => vec![
+                (
+                    RPC_PSUGET,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some(""),
+                        tag: None,
+                    },
+                ),
+                (
+                    RPC_CONFIG,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/CONFIG/0/PSULabel"),
+                        tag: Some("label"),
+                    },
+                ),
+            ],
+            DataField::PsuFans => vec![(
+                RPC_PSUGET,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some(""),
+                    tag: None,
+                },
+            )],
             DataField::Mac => vec![(
                 RPC_CONFIG,
                 DataExtractor {
@@ -441,14 +562,6 @@ impl GetDataLocations for LuxMinerV1 {
                     tag: None,
                 },
             )],
-            DataField::IsMining => vec![(
-                RPC_SUMMARY,
-                DataExtractor {
-                    func: get_by_pointer,
-                    key: Some("/SUMMARY/0/GHS 5s"),
-                    tag: None,
-                },
-            )],
             DataField::Uptime => vec![(
                 RPC_STATS,
                 DataExtractor {
@@ -465,6 +578,40 @@ impl GetDataLocations for LuxMinerV1 {
                     tag: None,
                 },
             )],
+            DataField::IsMining => vec![(
+                RPC_CONFIG,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some("/CONFIG/0/CurtailMode"),
+                    tag: None,
+                },
+            )],
+            DataField::OperatingState => vec![
+                (
+                    RPC_CONFIG,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/CONFIG/0"),
+                        tag: Some("config"),
+                    },
+                ),
+                (
+                    RPC_STATS,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/STATS/1/GHS 5s"),
+                        tag: Some("hashrate"),
+                    },
+                ),
+                (
+                    RPC_EVENTS,
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/EVENTS"),
+                        tag: Some("events"),
+                    },
+                ),
+            ],
             DataField::DevFeeConnected => vec![(
                 RPC_CONFIG,
                 DataExtractor {
@@ -481,13 +628,21 @@ impl GetDataLocations for LuxMinerV1 {
                     tag: None,
                 },
             )],
-            DataField::TuningTarget => vec![
+            DataField::TuningTarget => vec![(
+                RPC_CONFIG,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some("/CONFIG/0"),
+                    tag: None,
+                },
+            )],
+            DataField::TuningCapabilities => vec![
                 (
                     RPC_CONFIG,
                     DataExtractor {
                         func: get_by_pointer,
-                        key: Some("/CONFIG/0/Profile"),
-                        tag: Some("Profile"),
+                        key: Some("/CONFIG/0/IsPowerTargetSupported"),
+                        tag: Some("power_supported"),
                     },
                 ),
                 (
@@ -495,7 +650,18 @@ impl GetDataLocations for LuxMinerV1 {
                     DataExtractor {
                         func: get_by_pointer,
                         key: Some("/PROFILES"),
-                        tag: Some("Profiles"),
+                        tag: Some("profiles"),
+                    },
+                ),
+                (
+                    MinerCommand::RPC {
+                        command: "limits",
+                        parameters: None,
+                    },
+                    DataExtractor {
+                        func: get_by_pointer,
+                        key: Some("/LIMITS/0"),
+                        tag: Some("limits"),
                     },
                 ),
             ],
@@ -547,6 +713,14 @@ impl GetDataLocations for LuxMinerV1 {
                     tag: None,
                 },
             )],
+            DataField::OutletFluidTemperature => vec![(
+                RPC_TEMPS,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some(""),
+                    tag: None,
+                },
+            )],
             _ => vec![],
         }
     }
@@ -591,67 +765,58 @@ impl GetApiVersion for LuxMinerV1 {
 
 impl GetFluidTemperature for LuxMinerV1 {
     fn parse_fluid_temperature(&self, data: &HashMap<DataField, Value>) -> Option<Temperature> {
-        let temps_response = data.get(&DataField::FluidTemperature)?;
+        let temps = data.get(&DataField::FluidTemperature)?;
+        let sensor = temps
+            .pointer("/METADATA/0")
+            .and_then(Value::as_object)
+            .and_then(|metadata| {
+                metadata.iter().find_map(|(key, entry)| {
+                    (entry.get("Label").and_then(Value::as_str) == Some("Water Inlet"))
+                        .then_some(key.as_str())
+                })
+            })
+            .unwrap_or("WaterInlet");
 
-        let metadata = temps_response.get("METADATA")?.as_array()?;
-
-        let mut inlet_field = None;
-        let mut outlet_field = None;
-
-        for item in metadata {
-            if let Some(label) = item.get("Label").and_then(|v| v.as_str()) {
-                for (key, _) in item.as_object()? {
-                    if key != "Label" {
-                        match label {
-                            "Water Inlet" => inlet_field = Some(key.clone()),
-                            "Water Outlet" => outlet_field = Some(key.clone()),
-                            _ => {}
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-
-        let temps = temps_response.get("TEMPS")?.as_array()?;
-
-        let mut inlet_temps = Vec::new();
-        let mut outlet_temps = Vec::new();
-
-        for temp_data in temps {
-            if let Some(field) = &inlet_field
-                && let Some(temp) = temp_data.get(field).and_then(|v| v.as_f64())
-                && temp > 0.0
+        let mut sum = 0.0;
+        let mut count = 0;
+        for row in temps.get("TEMPS")?.as_array()? {
+            if let Some(value) = row.get(sensor).and_then(Self::parse_f64)
+                && value > 0.0
             {
-                inlet_temps.push(temp);
+                sum += value;
+                count += 1;
             }
+        }
+        (count > 0).then(|| Temperature::from_celsius(sum / f64::from(count)))
+    }
 
-            if let Some(field) = &outlet_field
-                && let Some(temp) = temp_data.get(field).and_then(|v| v.as_f64())
-                && temp > 0.0
+    fn parse_outlet_fluid_temperature(
+        &self,
+        data: &HashMap<DataField, Value>,
+    ) -> Option<Temperature> {
+        let temps = data.get(&DataField::OutletFluidTemperature)?;
+        let sensor = temps
+            .pointer("/METADATA/0")
+            .and_then(Value::as_object)
+            .and_then(|metadata| {
+                metadata.iter().find_map(|(key, entry)| {
+                    (entry.get("Label").and_then(Value::as_str) == Some("Water Outlet"))
+                        .then_some(key.as_str())
+                })
+            })
+            .unwrap_or("WaterOutlet");
+
+        let mut sum = 0.0;
+        let mut count = 0;
+        for row in temps.get("TEMPS")?.as_array()? {
+            if let Some(value) = row.get(sensor).and_then(Self::parse_f64)
+                && value > 0.0
             {
-                outlet_temps.push(temp);
+                sum += value;
+                count += 1;
             }
         }
-
-        let avg_inlet = if !inlet_temps.is_empty() {
-            Some(inlet_temps.iter().sum::<f64>() / inlet_temps.len() as f64)
-        } else {
-            None
-        };
-
-        let avg_outlet = if !outlet_temps.is_empty() {
-            Some(outlet_temps.iter().sum::<f64>() / outlet_temps.len() as f64)
-        } else {
-            None
-        };
-
-        match (avg_inlet, avg_outlet) {
-            (Some(inlet), Some(outlet)) => Some(Temperature::from_celsius((inlet + outlet) / 2.0)),
-            (Some(inlet), None) => Some(Temperature::from_celsius(inlet)),
-            (None, Some(outlet)) => Some(Temperature::from_celsius(outlet)),
-            (None, None) => None,
-        }
+        (count > 0).then(|| Temperature::from_celsius(sum / f64::from(count)))
     }
 }
 
@@ -675,6 +840,12 @@ impl GetHashboards for LuxMinerV1 {
         let devs_array = api_data.get("DEVS").and_then(|v| v.as_array());
         let stats_data = api_data.get("STATS");
         let temps_array = api_data.pointer("/TEMPS/TEMPS").and_then(|v| v.as_array());
+        let algo = self.device_info.algo;
+        let (stats_unit, nominal_unit) = match algo {
+            HashAlgorithm::Equihash => (HashRateUnit::KiloSol, HashRateUnit::Sol),
+            _ => (HashRateUnit::GigaHash, HashRateUnit::MegaHash),
+        };
+        let hashrate = |value, unit| HashRate { value, unit, algo }.as_default_unit();
 
         for board in boards.iter_mut() {
             let idx = board.position as usize;
@@ -684,15 +855,10 @@ impl GetHashboards for LuxMinerV1 {
                 .and_then(|arr| arr.get(idx))
                 .and_then(|v| v.as_object())
             {
-                board.expected_hashrate =
-                    dev.get("Nominal MHS").and_then(|v| v.as_f64()).map(|f| {
-                        HashRate {
-                            value: f,
-                            unit: HashRateUnit::MegaHash,
-                            algo: self.device_info.algo,
-                        }
-                        .as_default_unit()
-                    });
+                board.expected_hashrate = dev
+                    .get("Nominal MHS")
+                    .and_then(Self::parse_f64)
+                    .map(|value| hashrate(value, nominal_unit));
                 board.serial_number = dev
                     .get("SerialNumber")
                     .and_then(|v| v.as_str())
@@ -703,14 +869,7 @@ impl GetHashboards for LuxMinerV1 {
                 board.hashrate = stats
                     .get(format!("chain_rate{b_id}"))
                     .and_then(Self::parse_f64)
-                    .map(|f| {
-                        HashRate {
-                            value: f,
-                            unit: HashRateUnit::GigaHash,
-                            algo: self.device_info.algo,
-                        }
-                        .as_default_unit()
-                    });
+                    .map(|value| hashrate(value, stats_unit));
                 board.board_temperature = stats
                     .get(format!("temp_pcb{b_id}"))
                     .and_then(|v| v.as_str())
@@ -772,15 +931,14 @@ impl GetHashboards for LuxMinerV1 {
                             .map(|o| ChipData {
                                 position: o.get("Chip").and_then(|v| v.as_u64()).unwrap_or(0)
                                     as u16,
-                                temperature: None,
-                                hashrate: o.get("GHS 1m").and_then(|v| v.as_f64()).map(|hr| {
-                                    HashRate {
-                                        value: hr,
-                                        unit: HashRateUnit::GigaHash,
-                                        algo: self.device_info.algo,
-                                    }
-                                    .as_default_unit()
-                                }),
+                                temperature: o
+                                    .get("ChipTemp")
+                                    .and_then(Self::parse_f64)
+                                    .map(Temperature::from_celsius),
+                                hashrate: o
+                                    .get("GHS 1m")
+                                    .and_then(Self::parse_f64)
+                                    .map(|value| hashrate(value, stats_unit)),
                                 frequency: o
                                     .get("Frequency")
                                     .and_then(|v| v.as_f64())
@@ -828,44 +986,29 @@ impl GetHashboards for LuxMinerV1 {
 
 impl GetHashrate for LuxMinerV1 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        let value = data.get(&DataField::Hashrate).and_then(Self::parse_f64)?;
+        let algo = self.device_info.algo;
+        let unit = match algo {
+            HashAlgorithm::Equihash => HashRateUnit::KiloSol,
+            _ => HashRateUnit::GigaHash,
+        };
+        Some(HashRate { value, unit, algo }.as_default_unit())
     }
 }
 
 impl GetExpectedHashrate for LuxMinerV1 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        let data = data
-            .get(&DataField::ExpectedHashrate)
-            .and_then(|v| v.as_array())?;
-        let expected_boards = self.device_info.hardware.board_count().unwrap_or(3);
-
-        let mut expected_hashrate = 0.0;
-
-        for idx in 0..expected_boards {
-            if let Some(hashrate) = data
-                .get(idx as usize)
-                .and_then(|value| value.get("Nominal MHS"))
-                .and_then(|v| v.as_f64())
-            {
-                expected_hashrate += hashrate;
-            }
-        }
-
-        Some(
-            HashRate {
-                value: expected_hashrate,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit(),
-        )
+        let boards = data.get(&DataField::ExpectedHashrate)?.as_array()?;
+        let mut rates = boards
+            .iter()
+            .filter_map(|board| board.get("Nominal MHS").and_then(Self::parse_f64));
+        let value = rates.next()? + rates.sum::<f64>();
+        let algo = self.device_info.algo;
+        let unit = match algo {
+            HashAlgorithm::Equihash => HashRateUnit::Sol,
+            _ => HashRateUnit::MegaHash,
+        };
+        Some(HashRate { value, unit, algo }.as_default_unit())
     }
 }
 
@@ -900,10 +1043,77 @@ impl GetUptime for LuxMinerV1 {
     }
 }
 
-impl GetBestShare for LuxMinerV1 {}
-impl GetSessionBestShare for LuxMinerV1 {}
+impl GetBestShare for LuxMinerV1 {
+    fn parse_best_share(&self, data: &HashMap<DataField, Value>) -> Option<f64> {
+        data.get(&DataField::BestShare)
+            .and_then(parse_share_difficulty)
+    }
+}
 
-impl GetOperatingState for LuxMinerV1 {}
+impl GetSessionBestShare for LuxMinerV1 {
+    fn parse_session_best_share(&self, data: &HashMap<DataField, Value>) -> Option<f64> {
+        let summary = data.get(&DataField::SessionBestShare)?;
+        // Older LuxOS versions only report Best Share.
+        summary
+            .get("Best Session Share")
+            .or_else(|| summary.get("Best Share"))
+            .and_then(parse_share_difficulty)
+    }
+}
+
+impl GetOperatingState for LuxMinerV1 {
+    fn parse_operating_state(&self, data: &HashMap<DataField, Value>) -> Option<OperatingState> {
+        let state = data.get(&DataField::OperatingState)?;
+        let config = state.get("config");
+
+        match config
+            .and_then(|config| config.get("CurtailMode"))
+            .and_then(Value::as_str)
+        {
+            Some("Sleep") => return Some(OperatingState::Paused {}),
+            Some("WakeUp") => return Some(OperatingState::Starting {}),
+            Some(mode) if !mode.trim().is_empty() && mode != "None" => {
+                return Some(OperatingState::Unknown { raw: mode.into() });
+            }
+            _ => {}
+        }
+
+        let status = config
+            .and_then(|config| config.get("SystemStatus"))
+            .and_then(Value::as_str);
+        if let Some(status) = status
+            && !status.trim().is_empty()
+            && status != "Normal"
+        {
+            return OperatingState::from_label(status);
+        }
+
+        // IsTuning can stay true between tuning runs on earlier LuxOS builds.
+        if state
+            .get("events")
+            .and_then(Value::as_array)
+            .is_some_and(|events| {
+                events
+                    .iter()
+                    .any(|event| event.get("Code").and_then(Value::as_str) == Some("MINER_TUNING"))
+            })
+        {
+            return Some(OperatingState::Tuning {});
+        }
+
+        // LuxOS also reports Normal before hashing starts after a wakeup.
+        if status == Some("Normal")
+            && state
+                .get("hashrate")
+                .and_then(Value::as_f64)
+                .is_some_and(|rate| rate > 0.0)
+        {
+            Some(OperatingState::Mining {})
+        } else {
+            status.and_then(OperatingState::from_label)
+        }
+    }
+}
 
 impl GetDevFeeConnected for LuxMinerV1 {
     fn parse_devfee_connected(&self, data: &HashMap<DataField, Value>) -> Option<bool> {
@@ -913,7 +1123,12 @@ impl GetDevFeeConnected for LuxMinerV1 {
     }
 }
 
-impl GetIsMining for LuxMinerV1 {}
+impl GetIsMining for LuxMinerV1 {
+    fn parse_is_mining(&self, data: &HashMap<DataField, Value>) -> bool {
+        // Only explicit sleep indicates a software pause, even during startup or ramp-up.
+        data.get(&DataField::IsMining).and_then(Value::as_str) != Some("Sleep")
+    }
+}
 
 impl GetPools for LuxMinerV1 {
     fn parse_pools(&self, data: &HashMap<DataField, Value>) -> Vec<PoolGroupData> {
@@ -995,25 +1210,134 @@ impl GetWattage for LuxMinerV1 {
 
 impl GetTuningTarget for LuxMinerV1 {
     fn parse_tuning_target(&self, data: &HashMap<DataField, Value>) -> Option<TuningTarget> {
-        let wattage_limit_data = data.get(&DataField::TuningTarget)?;
-        let profile_name = wattage_limit_data.get("Profile")?.as_str()?;
-        let profiles = wattage_limit_data.get("Profiles")?.as_array()?;
-
-        let profile = profiles
-            .iter()
-            .find(|item| item.get("Profile Name").and_then(|v| v.as_str()) == Some(profile_name))?;
-
-        let watts = profile.get("Watts")?.as_f64()?;
-
-        Some(TuningTarget::Power(Power::from_watts(watts)))
+        let config = data.get(&DataField::TuningTarget)?;
+        if config.get("IsPowerTargetEnabled").and_then(Value::as_bool) == Some(true) {
+            let watts = config.get("IdealPowerTarget").and_then(Self::parse_f64)?;
+            return (watts > 0.0).then(|| TuningTarget::from_watts(watts));
+        }
+        let profile = config.get("Profile")?.as_str()?;
+        (!profile.trim().is_empty()).then(|| TuningTarget::Preset(profile.to_owned()))
     }
 }
 
-impl GetScaledTuningTarget for LuxMinerV1 {}
-impl GetTuningCapabilities for LuxMinerV1 {}
+impl GetScaledTuningTarget for LuxMinerV1 {
+    fn parse_scaled_tuning_target(&self, data: &HashMap<DataField, Value>) -> Option<TuningTarget> {
+        let config = data.get(&DataField::TuningTarget)?;
+        let watts = config.get("ActualPowerTarget").and_then(Self::parse_f64)?;
+        (config.get("IsPowerTargetEnabled")?.as_bool()? && watts > 0.0)
+            .then(|| TuningTarget::from_watts(watts))
+    }
+}
+
+impl GetTuningCapabilities for LuxMinerV1 {
+    fn parse_tuning_capabilities(
+        &self,
+        data: &HashMap<DataField, Value>,
+    ) -> Option<TuningCapabilities> {
+        let state = data.get(&DataField::TuningCapabilities)?;
+        let power =
+            (state.get("power_supported").and_then(Value::as_bool) == Some(true)).then(|| {
+                let limit = |key: &str| {
+                    state
+                        .get("limits")?
+                        .get(key)
+                        .and_then(Self::parse_f64)
+                        .filter(|watts| *watts > 0.0)
+                        .map(TuningTarget::from_watts)
+                };
+                PowerTuningCapabilities {
+                    default: None,
+                    minimum: limit("PowerTargetMin"),
+                    maximum: limit("PowerTargetMax"),
+                }
+            });
+        let names: Vec<_> = state
+            .get("profiles")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|profile| profile.get("Profile Name")?.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .collect();
+        let presets = (!names.is_empty()).then(|| PresetTuningCapabilities {
+            default: names
+                .contains(&"default")
+                .then(|| TuningTarget::Preset("default".into())),
+            presets: names
+                .into_iter()
+                .map(|name| TuningTarget::Preset(name.into()))
+                .collect(),
+        });
+
+        (power.is_some() || presets.is_some()).then_some(TuningCapabilities {
+            power,
+            presets,
+            ..Default::default()
+        })
+    }
+}
+
 impl SupportsTimezoneConfig for LuxMinerV1 {}
-impl GetPsuFans for LuxMinerV1 {}
-impl GetPsus for LuxMinerV1 {}
+
+impl GetPsuFans for LuxMinerV1 {
+    fn parse_psu_fans(&self, data: &HashMap<DataField, Value>) -> Vec<FanData> {
+        let Some(psu) = data.get(&DataField::PsuFans) else {
+            return Vec::new();
+        };
+        psu.pointer("/PSUMONITORING/0/FanRPM")
+            .and_then(Self::parse_f64)
+            .or_else(|| psu.pointer("/PSUFAN/0/SpeedRPM").and_then(Self::parse_f64))
+            .filter(|rpm| *rpm >= 0.0)
+            .map(|rpm| FanData {
+                position: 0,
+                rpm: Some(AngularVelocity::from_rpm(rpm)),
+            })
+            .into_iter()
+            .collect()
+    }
+}
+
+impl GetPsus for LuxMinerV1 {
+    fn parse_psus(&self, data: &HashMap<DataField, Value>) -> Option<Vec<PsuData>> {
+        let psu = data.get(&DataField::Psus)?;
+        let information = psu.pointer("/PSUINFORMATION/0");
+        let monitoring = psu.pointer("/PSUMONITORING/0");
+        let clean_text = |value: &Value| {
+            let text = value.as_str()?.trim();
+            (!text.is_empty() && !text.eq_ignore_ascii_case("N/A")).then(|| text.to_owned())
+        };
+        let text = |key: &str| clean_text(information?.get(key)?);
+        let number = |key: &str| monitoring?.get(key).and_then(Self::parse_f64);
+        let input_power = number("InputPower");
+        let output_power = number("OutputPower");
+        let efficiency = input_power.zip(output_power).and_then(|(input, output)| {
+            (input > 0.0 && (0.0..=input).contains(&output)).then(|| output / input)
+        });
+        let temperature = ["Temperature0", "Temperature1", "Temperature2"]
+            .into_iter()
+            .filter_map(number)
+            .reduce(f64::max);
+
+        let telemetry = PsuData {
+            position: 0,
+            model: text("Model").or_else(|| psu.get("label").and_then(clean_text)),
+            serial_number: text("SerialNumber"),
+            firmware_version: match (text("SWVersion1"), text("SWVersion2")) {
+                (Some(primary), Some(secondary)) => Some(format!("{primary}.{secondary}")),
+                (primary, secondary) => primary.or(secondary),
+            },
+            input_voltage: number("InputVoltage").map(Voltage::from_volts),
+            output_voltage: number("OutputVoltage").map(Voltage::from_volts),
+            output_current: number("OutputCurrent").map(Current::from_amperes),
+            input_power: input_power.map(Power::from_watts),
+            output_power: output_power.map(Power::from_watts),
+            efficiency,
+            temperature: temperature.map(Temperature::from_celsius),
+        };
+
+        (telemetry != PsuData::default()).then(|| vec![telemetry])
+    }
+}
 
 impl GetMessages for LuxMinerV1 {
     fn parse_messages(&self, data: &HashMap<DataField, Value>) -> Vec<MinerMessage> {
@@ -1203,9 +1527,51 @@ impl ChangePassword for LuxMinerV1 {
     }
 }
 
+#[async_trait]
 impl ReadLogs for LuxMinerV1 {
+    async fn read_logs(&self) -> anyhow::Result<String> {
+        let address = SocketAddr::new(self.ip, 8080);
+        // The live log ring retains at most 1000 entries.
+        let url = format!("http://{address}/log/live?page=0&page_size=1000");
+        let response: Value = reqwest::Client::builder()
+            .no_proxy()
+            .timeout(DEFAULT_RPC_TIMEOUT)
+            .build()?
+            .get(url)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let entries = response
+            .get("data")
+            .and_then(Value::as_array)
+            .context("LuxOS log response is missing its data array")?;
+
+        Ok(entries
+            .iter()
+            .map(|entry| {
+                let field = |key: &str| entry.get(key).and_then(Value::as_str).unwrap_or_default();
+                let fields = &entry["fields"];
+                let message = fields
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| fields.to_string());
+                format!(
+                    "{} {} {} {}",
+                    field("timestamp"),
+                    field("level"),
+                    field("target"),
+                    message
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    }
+
     fn supports_read_logs(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -1265,6 +1631,31 @@ impl Validate for LuxMinerV1 {
 
 #[async_trait]
 impl SupportsTuningConfig for LuxMinerV1 {
+    fn parse_tuning_config(
+        &self,
+        data: &HashMap<ConfigField, Value>,
+    ) -> anyhow::Result<TuningConfig> {
+        let config = data
+            .get(&ConfigField::Tuning)
+            .context("LuxOS did not report a tuning setpoint")?;
+        let target = if config.get("IsPowerTargetEnabled").and_then(Value::as_bool) == Some(true) {
+            config
+                .get("IdealPowerTarget")
+                .and_then(Self::parse_f64)
+                .filter(|watts| *watts > 0.0)
+                .map(TuningTarget::from_watts)
+        } else {
+            config
+                .get("Profile")
+                .and_then(Value::as_str)
+                .filter(|profile| !profile.trim().is_empty())
+                .map(|profile| TuningTarget::Preset(profile.to_owned()))
+        };
+        target
+            .map(TuningConfig::new)
+            .context("LuxOS did not report a tuning setpoint")
+    }
+
     fn supports_tuning_config(&self) -> bool {
         false
     }
@@ -1272,18 +1663,130 @@ impl SupportsTuningConfig for LuxMinerV1 {
 
 #[async_trait]
 impl SupportsFanConfig for LuxMinerV1 {
+    fn parse_fan_config(&self, data: &HashMap<ConfigField, Value>) -> anyhow::Result<FanConfig> {
+        let config = data
+            .get(&ConfigField::Fan)
+            .context("LuxOS did not report fan configuration")?;
+        match config.pointer("/temperature/Mode").and_then(Value::as_str) {
+            Some("Automatic") => {
+                let target = config
+                    .pointer("/temperature/ChipTarget")
+                    .and_then(Self::parse_f64)
+                    .filter(|target| *target > 0.0)
+                    .or_else(|| {
+                        config
+                            .pointer("/temperature/Target")
+                            .and_then(Self::parse_f64)
+                    })
+                    .context("LuxOS did not report an automatic fan temperature target")?;
+                let idle = config
+                    .pointer("/fans/FANCTRL/0/PowerOffSpeed")
+                    .and_then(Value::as_u64);
+                Ok(FanConfig::auto(target, idle))
+            }
+            Some("Manual") => {
+                let speed = config
+                    .pointer("/fans/FANS")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|fan| fan.get("Speed").and_then(Value::as_u64))
+                    .max()
+                    .context("LuxOS did not report a manual fan speed")?;
+                Ok(FanConfig::manual(speed))
+            }
+            _ => bail!("LuxOS did not report a recognized fan control mode"),
+        }
+    }
+
     fn supports_fan_config(&self) -> bool {
         false
     }
 }
 
-impl SupportsTemperatureConfig for LuxMinerV1 {}
+impl SupportsTemperatureConfig for LuxMinerV1 {
+    fn parse_temperature_config(
+        &self,
+        data: &HashMap<ConfigField, Value>,
+    ) -> anyhow::Result<TemperatureConfig> {
+        let control = data
+            .get(&ConfigField::Temperature)
+            .context("LuxOS did not report temperature configuration")?;
+        let thresholds = control
+            .get("thresholds")
+            .context("LuxOS did not report thermal thresholds")?;
+        let number = |key: &str| thresholds.get(key).and_then(Self::parse_f64);
+        let minimum = if control.get("cooling").and_then(Value::as_str) == Some("Hydro") {
+            number("WaterInletStartup")
+        } else {
+            None
+        };
+        Ok(TemperatureConfig {
+            hot: number("Hot"),
+            danger: number("Dangerous"),
+            minimum,
+        })
+    }
+
+    fn supports_temperature_config(&self) -> bool {
+        true
+    }
+}
 impl GetTuningPercent for LuxMinerV1 {}
 impl SetHashboardsEnabled for LuxMinerV1 {}
 
 impl SetTuningPercent for LuxMinerV1 {}
 
-impl SupportsPresets for LuxMinerV1 {}
+#[async_trait]
+impl SupportsPresets for LuxMinerV1 {
+    async fn get_presets(&self) -> Vec<PresetInfo> {
+        let Ok(response) = self.rpc.profiles().await else {
+            return Vec::new();
+        };
+        response
+            .get("PROFILES")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|profile| {
+                let name = profile.get("Profile Name")?.as_str()?;
+                if name.trim().is_empty() {
+                    return None;
+                }
+                let watts = profile
+                    .get("Watts")
+                    .and_then(Self::parse_f64)
+                    .filter(|value| *value > 0.0);
+                let hashrate = profile
+                    .get("Hashrate")
+                    .and_then(Self::parse_f64)
+                    .filter(|value| *value > 0.0);
+                let unit = match self.device_info.algo {
+                    HashAlgorithm::Equihash => HashRateUnit::KiloSol,
+                    _ => HashRateUnit::TeraHash,
+                };
+                let pretty = match (watts, hashrate) {
+                    (Some(watts), Some(hashrate)) => format!("{watts} W ~ {hashrate} {unit}"),
+                    (Some(watts), None) => format!("{watts} W"),
+                    (None, Some(hashrate)) => format!("{hashrate} {unit}"),
+                    (None, None) => name.to_owned(),
+                };
+                Some(PresetInfo {
+                    name: name.to_owned(),
+                    pretty: Some(pretty),
+                    status: profile
+                        .get("IsTuned")
+                        .and_then(Value::as_bool)
+                        .map(|tuned| if tuned { "tuned" } else { "untuned" }.to_owned()),
+                })
+            })
+            .collect()
+    }
+
+    fn supports_presets(&self) -> bool {
+        true
+    }
+}
 #[cfg(test)]
 mod tests {
     use std::sync::{Arc, Mutex};
@@ -1537,6 +2040,8 @@ mod tests {
         assert_eq!(miner_data.hostname, Some("UrlacherS19k".to_string()));
         assert_eq!(miner_data.api_version, Some("3.7".to_string()));
         assert_eq!(miner_data.devfee_connected, Some(true));
+        assert_eq!(miner_data.best_share, Some(32768.0));
+        assert_eq!(miner_data.session_best_share, Some(32768.0));
         assert_eq!(
             miner_data.firmware_version,
             Some("2025.4.8.220305".to_string())
@@ -1548,7 +2053,7 @@ mod tests {
         assert_eq!(miner_data.wattage, Some(Power::from_watts(1051f64)));
         assert_eq!(
             miner_data.tuning_target,
-            Some(TuningTarget::Power(Power::from_watts(1188f64)))
+            Some(TuningTarget::Preset("290MHz".into()))
         );
         assert_eq!(miner_data.fans.len(), 4);
         assert_eq!(miner_data.hashboards[0].chips.len(), 77);
@@ -1808,6 +2313,315 @@ mod tests {
                 })
             ]
         );
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn presets_display_available_profile_estimates() -> anyhow::Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let port = listener.local_addr()?.port();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await?;
+            let mut request = String::new();
+            BufReader::new(&mut stream).read_line(&mut request).await?;
+            assert_eq!(
+                serde_json::from_str::<Value>(&request)?,
+                json!({"command": "profiles"})
+            );
+            let response = json!({
+                "STATUS": [{"STATUS": "S"}],
+                "PROFILES": [
+                    {"Profile Name": "default", "Watts": 1188, "Hashrate": 59.8, "IsTuned": true},
+                    {"Profile Name": "custom", "Watts": "N/A", "Hashrate": 0}
+                ]
+            });
+            stream.write_all(format!("{response}\n").as_bytes()).await?;
+            Ok::<_, anyhow::Error>(())
+        });
+        let mut miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::Z15Pro);
+        miner.rpc = LUXMinerRPCAPI::new_with_port(miner.ip, port);
+        let presets = miner.get_presets().await;
+        server.await??;
+
+        assert_eq!(presets[0].name, "default");
+        assert_eq!(presets[0].pretty.as_deref(), Some("1188 W ~ 59.8 KSol/s"));
+        assert_eq!(presets[0].status.as_deref(), Some("tuned"));
+        assert_eq!(presets[1].pretty.as_deref(), Some("custom"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn reads_optional_psu_and_session_share() -> anyhow::Result<()> {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19KPro);
+        let rpc = |command| MinerCommand::RPC {
+            command,
+            parameters: None,
+        };
+        let api = MockAPIClient::new(HashMap::from([
+            (
+                rpc("config"),
+                json!({"CONFIG": [{"PSULabel": "Example PSU"}]}),
+            ),
+            (
+                rpc("psuget"),
+                json!({
+                    "PSUINFORMATION": [{"Model": "N/A", "SerialNumber": "N/A"}],
+                    "PSUMONITORING": [{
+                        "InputVoltage": "240.5", "OutputVoltage": 13.5,
+                        "InputPower": "1200", "OutputPower": 1080, "FanRPM": "N/A",
+                        "Temperature0": "N/A", "Temperature1": "29.5", "Temperature2": 41
+                    }],
+                    "PSUFAN": [{"SpeedRPM": "6400"}]
+                }),
+            ),
+            (
+                rpc("summary"),
+                json!({"SUMMARY": [{"Best Share": 200000, "Best Session Share": 32768}]}),
+            ),
+        ]));
+        let data = DataCollector::new_with_client(&miner, &api)
+            .collect(&[
+                DataField::Psus,
+                DataField::PsuFans,
+                DataField::BestShare,
+                DataField::SessionBestShare,
+            ])
+            .await;
+        let data = miner.parse_data(data);
+        let psus = data.psus.context("missing PSU")?;
+        assert_eq!(psus[0].model.as_deref(), Some("Example PSU"));
+        assert_eq!(psus[0].serial_number, None);
+        assert_eq!(psus[0].input_voltage, Some(Voltage::from_volts(240.5)));
+        assert_eq!(psus[0].efficiency, Some(0.9));
+        assert_eq!(psus[0].temperature, Some(Temperature::from_celsius(41.0)));
+        assert_eq!(
+            data.psu_fans[0].rpm,
+            Some(AngularVelocity::from_rpm(6400.0))
+        );
+        assert_eq!(data.best_share, Some(200000.0));
+        assert_eq!(data.session_best_share, Some(32768.0));
+        Ok(())
+    }
+
+    #[test]
+    fn reads_equihash_units_and_separate_coolant_temperatures() -> anyhow::Result<()> {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::Z15Pro);
+        let temps = json!({
+            "METADATA": [{"In": {"Label": "Water Inlet"}, "Out": {"Label": "Water Outlet"}}],
+            "TEMPS": [{"In": 21, "Out": 31}, {"In": 23, "Out": 33}, {"In": 0}]
+        });
+        let data = miner.parse_data(HashMap::from([
+            (DataField::Hashrate, json!(800.0)),
+            (
+                DataField::ExpectedHashrate,
+                json!([{"Nominal MHS": 830000}]),
+            ),
+            (DataField::FluidTemperature, temps.clone()),
+            (DataField::OutletFluidTemperature, temps),
+        ]));
+        let hashrate = data.hashrate.context("missing hashrate")?;
+        assert_eq!(hashrate.algo, HashAlgorithm::Equihash);
+        assert_eq!(hashrate.unit, HashRateUnit::KiloSol);
+        assert_eq!(hashrate.value, 800.0);
+        assert_eq!(
+            data.expected_hashrate
+                .context("missing nominal hashrate")?
+                .value,
+            830.0
+        );
+        assert_eq!(
+            data.fluid_temperature,
+            Some(Temperature::from_celsius(22.0))
+        );
+        assert_eq!(
+            data.outlet_fluid_temperature,
+            Some(Temperature::from_celsius(32.0))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn distinguishes_power_target_from_scaled_target() {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19KPro);
+        let data = HashMap::from([(
+            DataField::TuningTarget,
+            json!({
+                "IsPowerTargetEnabled": true, "Profile": "default",
+                "IdealPowerTarget": 3300, "ActualPowerTarget": 2800
+            }),
+        )]);
+        assert_eq!(
+            miner.parse_tuning_target(&data),
+            Some(TuningTarget::from_watts(3300.0))
+        );
+        assert_eq!(
+            miner.parse_scaled_tuning_target(&data),
+            Some(TuningTarget::from_watts(2800.0))
+        );
+    }
+
+    #[tokio::test]
+    async fn is_mining_follows_curtail_mode() -> anyhow::Result<()> {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19KPro);
+        let config_command = MinerCommand::RPC {
+            command: "config",
+            parameters: None,
+        };
+
+        for (mode, expected) in [
+            (Some("None"), true),
+            (Some("Sleep"), false),
+            (Some("WakeUp"), true),
+            (None, true),
+        ] {
+            let mut response: Value = serde_json::from_str(CONFIG)?;
+            let config = response["CONFIG"][0].as_object_mut().unwrap();
+            if let Some(mode) = mode {
+                config.insert("CurtailMode".to_string(), json!(mode));
+            } else {
+                config.remove("CurtailMode");
+            }
+
+            let api = MockAPIClient::new(HashMap::from([(config_command.clone(), response)]));
+            let mut collector = DataCollector::new_with_client(&miner, &api);
+            let data = collector.collect(&[DataField::IsMining]).await;
+            assert_eq!(miner.parse_is_mining(&data), expected, "{mode:?}");
+            assert_eq!(miner.parse_data(data).is_mining, expected, "{mode:?}");
+        }
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn operating_state_uses_active_tuning_event() {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19KPro);
+        let rpc = |command| MinerCommand::RPC {
+            command,
+            parameters: None,
+        };
+        for (mode, status, event, expected) in [
+            ("None", "Normal", "MINER_TUNING", OperatingState::Tuning {}),
+            ("None", "Normal", "MINER_TUNED", OperatingState::Mining {}),
+            ("Sleep", "Normal", "MINER_TUNING", OperatingState::Paused {}),
+            (
+                "WakeUp",
+                "Normal",
+                "MINER_TUNING",
+                OperatingState::Starting {},
+            ),
+            (
+                "None",
+                "Initializing",
+                "MINER_TUNING",
+                OperatingState::Initializing {},
+            ),
+        ] {
+            let api = MockAPIClient::new(HashMap::from([
+                (
+                    rpc("config"),
+                    json!({"CONFIG": [{
+                        "CurtailMode": mode, "SystemStatus": status, "IsTuning": true
+                    }]}),
+                ),
+                (
+                    rpc("events"),
+                    json!({"EVENTS": [{"Code": event, "Target": "MINER"}]}),
+                ),
+                (rpc("stats"), json!({"STATS": [{}, {"GHS 5s": 58000.0}]})),
+            ]));
+            let data = DataCollector::new_with_client(&miner, &api)
+                .collect(&[DataField::OperatingState])
+                .await;
+            assert_eq!(
+                miner.parse_data(data).operating_state,
+                Some(expected),
+                "{mode}/{status}/{event}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn operating_state_uses_luxos_status_and_hashrate() -> anyhow::Result<()> {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19KPro);
+        let config_command = MinerCommand::RPC {
+            command: "config",
+            parameters: None,
+        };
+        let stats_command = MinerCommand::RPC {
+            command: "stats",
+            parameters: None,
+        };
+
+        for (mode, status, hashrate, expected) in [
+            (
+                "Sleep",
+                "Normal",
+                Some(30.0),
+                Some(OperatingState::Paused {}),
+            ),
+            (
+                "WakeUp",
+                "Normal",
+                Some(0.0),
+                Some(OperatingState::Starting {}),
+            ),
+            (
+                "None",
+                "Initializing",
+                Some(0.0),
+                Some(OperatingState::Initializing {}),
+            ),
+            (
+                "None",
+                "Normal",
+                Some(30.0),
+                Some(OperatingState::Mining {}),
+            ),
+            (
+                "None",
+                "Normal",
+                Some(0.0),
+                Some(OperatingState::Unknown {
+                    raw: "Normal".into(),
+                }),
+            ),
+            (
+                "None",
+                "Normal",
+                None,
+                Some(OperatingState::Unknown {
+                    raw: "Normal".into(),
+                }),
+            ),
+            (
+                "FutureMode",
+                "Normal",
+                Some(30.0),
+                Some(OperatingState::Unknown {
+                    raw: "FutureMode".into(),
+                }),
+            ),
+            ("", "", Some(30.0), None),
+        ] {
+            let api = MockAPIClient::new(HashMap::from([
+                (
+                    config_command.clone(),
+                    json!({ "CONFIG": [{ "CurtailMode": mode, "SystemStatus": status }] }),
+                ),
+                (
+                    stats_command.clone(),
+                    json!({ "STATS": [{}, { "GHS 5s": hashrate }] }),
+                ),
+            ]));
+            let mut collector = DataCollector::new_with_client(&miner, &api);
+            let data = collector.collect(&[DataField::OperatingState]).await;
+            assert_eq!(
+                miner.parse_data(data).operating_state,
+                expected,
+                "{mode}/{status}"
+            );
+        }
 
         Ok(())
     }
