@@ -12,7 +12,7 @@ use asic_rs_core::{
 };
 use async_trait::async_trait;
 use reqwest::{Client, Method, Response, header, redirect, retry};
-use serde_json::Value;
+use serde_json::{Value, from_slice};
 use tokio::{sync::Mutex, time::timeout};
 
 use crate::backends::releases;
@@ -30,7 +30,7 @@ pub struct BitaxeWebAPI {
 
 #[async_trait]
 #[allow(dead_code)]
-trait Bitaxe200WebAPI: WebAPIClient {
+pub(in crate::backends) trait Bitaxe200WebAPI: WebAPIClient {
     /// Get system information
     async fn system_info(&self) -> anyhow::Result<Value> {
         self.send_command("system/info", false, None, Method::GET)
@@ -92,11 +92,21 @@ impl WebAPIClient for BitaxeWebAPI {
             match result {
                 Ok(response) => {
                     if response.status().is_success() {
-                        match response.json().await {
+                        let parsed = if method == Method::PATCH {
+                            // AxeOS can acknowledge a settings update with an empty body.
+                            match response.bytes().await {
+                                Ok(body) if body.is_empty() => Ok(Value::Null),
+                                Ok(body) => from_slice(&body).map_err(|e| e.to_string()),
+                                Err(e) => Err(e.to_string()),
+                            }
+                        } else {
+                            response.json().await.map_err(|e| e.to_string())
+                        };
+                        match parsed {
                             Ok(json_data) => return Ok(json_data),
                             Err(e) => {
                                 if attempt == self.retries {
-                                    Err(BitaxeError::ParseError(e.to_string()))?;
+                                    Err(BitaxeError::ParseError(e))?;
                                 }
                             }
                         }
@@ -224,6 +234,7 @@ impl BitaxeWebAPI {
 
         let request_builder = match *method {
             Method::GET => client.get(url),
+            Method::DELETE => client.delete(url),
             Method::POST => {
                 let mut builder = client.post(url);
                 if let Some(params) = parameters {
