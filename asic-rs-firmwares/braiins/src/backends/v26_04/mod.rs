@@ -1,6 +1,6 @@
 use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
 
-use anyhow;
+use anyhow::{self, Context, ensure};
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
@@ -1090,15 +1090,58 @@ impl UpgradeFirmware for BraiinsV2604 {
         true
     }
 
+    fn supports_check_firmware_update_with_client(&self) -> bool {
+        true
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        true
+    }
+
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        let stats = self.check_firmware_update().await?;
+        stats
+            .current_version
+            .as_ref()
+            .context("Unknown installed Braiins OS version")?;
+        if !stats.update_available() {
+            return Ok(false);
+        }
+        let Some(FirmwareUpdate::Remote(url)) = stats.firmware else {
+            anyhow::bail!("The Braiins OS update has no download URL");
+        };
+        let (url, filename) = braiins_upgrade_artifact(&url, stats.latest_version.as_ref())?;
+        let image = FirmwareImage::cached_download(url.as_str(), async {
+            let image =
+                FirmwareImage::download_https(url.clone(), filename, 512 * 1024 * 1024).await?;
+            ensure!(
+                image.bytes.get(257..262) == Some(b"ustar"),
+                "Invalid Braiins OS upgrade tar"
+            );
+            Ok(image)
+        })
+        .await?;
+        self.web.system_upgrade(image).await?;
+        Ok(true)
+    }
+
     /// Reads the installed version and asks BOS to check the vendor's release
     /// server (`bos.checkForUpgrade`) via the authenticated GraphQL client.
     async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
+        self.check_firmware_update_with_client(self).await
+    }
+
+    async fn check_firmware_update_with_client(
+        &self,
+        client: &dyn APIClient,
+    ) -> anyhow::Result<FirmwareStats> {
         const GQL_CHECK_UPGRADE: MinerCommand = MinerCommand::GraphQL {
             command: r#"{
                 bos {
                     info { version { full } }
                     checkForUpgrade {
                         __typename
+                        ... on BosError { message }
                         ... on UpgradeDetail {
                             latestRelease {
                                 version
@@ -1109,18 +1152,21 @@ impl UpgradeFirmware for BraiinsV2604 {
                 }
             }"#,
         };
-        let data = self.graphql.get_api_result(&GQL_CHECK_UPGRADE).await?;
+        let data = client.get_api_result(&GQL_CHECK_UPGRADE).await?;
 
-        let s = |p: &str| -> Option<String> {
-            data.pointer(p).and_then(|v| v.as_str()).map(String::from)
-        };
-        let current_version = s("/bos/info/version/full")
-            .as_deref()
-            .and_then(parse_bos_version);
+        let s = |p: &str| data.pointer(p).and_then(Value::as_str);
+        ensure!(
+            s("/bos/checkForUpgrade/__typename") != Some("BosError"),
+            "Braiins OS update check failed: {}",
+            s("/bos/checkForUpgrade/message").unwrap_or("unknown error")
+        );
+        let current_version = s("/bos/info/version/full").and_then(parse_bos_version);
         let latest_version = s("/bos/checkForUpgrade/latestRelease/version")
-            .as_deref()
-            .and_then(parse_bos_version);
-        let firmware = s("/bos/checkForUpgrade/latestRelease/url").map(FirmwareUpdate::Remote);
+            .map(|version| parse_bos_version(version).context("Invalid Braiins OS release version"))
+            .transpose()?;
+        let firmware = s("/bos/checkForUpgrade/latestRelease/url")
+            .filter(|url| !url.is_empty())
+            .map(|url| FirmwareUpdate::Remote(url.to_owned()));
 
         Ok(FirmwareStats {
             current_version,
@@ -1128,6 +1174,38 @@ impl UpgradeFirmware for BraiinsV2604 {
             firmware,
         })
     }
+}
+
+fn braiins_upgrade_artifact(
+    source: &str,
+    version: Option<&semver::Version>,
+) -> anyhow::Result<(reqwest::Url, String)> {
+    let mut url = reqwest::Url::parse(source)?;
+    ensure!(
+        matches!(url.scheme(), "https" | "http")
+            && url.host_str() == Some("feeds.braiins-os.com")
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none(),
+        "Unexpected Braiins OS firmware origin"
+    );
+    url.set_scheme("https")
+        .map_err(|()| anyhow::anyhow!("Invalid Braiins OS download URL"))?;
+    let filename = url
+        .path_segments()
+        .and_then(Iterator::last)
+        .context("Missing Braiins OS firmware filename")?;
+    let image_version = filename
+        .strip_prefix("firmware_")
+        .or_else(|| filename.strip_prefix("sd-firmware_"))
+        .and_then(|filename| filename.split_once('_'))
+        .and_then(|(version, _)| parse_bos_version(version));
+    ensure!(
+        version.is_some() && image_version.as_ref() == version && filename.ends_with(".tar"),
+        "Unexpected Braiins OS upgrade artifact"
+    );
+    let filename = filename.to_owned();
+    Ok((url, filename))
 }
 
 impl HasDefaultAuth for BraiinsV2604 {
@@ -1269,6 +1347,35 @@ mod tests {
     fn supports_firmware_upgrade() {
         let miner = miner_with_mock_web(1);
         assert!(miner.supports_upgrade_firmware());
+    }
+
+    #[tokio::test]
+    async fn system_upgrade_sends_metadata_before_image() -> anyhow::Result<()> {
+        let MockHttpServer { port, task } = mock_http_server(204, "No Content", "").await?;
+        let miner = miner_with_mock_web(port);
+        let source = "https://feeds.braiins-os.com/am3-aml/firmware_2026-11-24-0-05bd4b38-26.11-plus_aarch64_armv8-a.tar";
+        let version = semver::Version::new(26, 11, 0);
+        let (_, filename) = braiins_upgrade_artifact(source, Some(&version))?;
+        assert!(braiins_upgrade_artifact(source, Some(&semver::Version::new(26, 10, 0))).is_err());
+
+        miner
+            .web
+            .system_upgrade(FirmwareImage::new(filename, b"0000000000000000".to_vec()))
+            .await?;
+        let request = task.await??;
+        assert!(request.starts_with("POST /api/v1/upgrade/system-upgrade HTTP/1.1\r\n"));
+        assert!(request.contains("authorization: Bearer test-token"));
+        let metadata = request
+            .find("name=\"metadata\"")
+            .context("missing metadata")?;
+        let data = request.find("name=\"data\"").context("missing data")?;
+        assert!(metadata < data);
+        assert!(
+            request[metadata..data]
+                .contains("fcdb4b423f4e5283afa249d762ef6aef150e91fccd810d43e5e719d14512dec7")
+        );
+        assert!(request[data..].contains("0000000000000000"));
+        Ok(())
     }
 
     #[tokio::test]

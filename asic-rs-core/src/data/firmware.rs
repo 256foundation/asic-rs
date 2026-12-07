@@ -1,6 +1,6 @@
-use std::{future::Future, path::Path};
+use std::{future::Future, path::Path, time::Duration};
 
-use anyhow::Context;
+use anyhow::{Context, ensure};
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 use semver::Version;
@@ -156,6 +156,54 @@ impl FirmwareImage {
         download: impl Future<Output = anyhow::Result<Self>>,
     ) -> anyhow::Result<Self> {
         cache::DOWNLOADS.get_or_download(key, download).await
+    }
+
+    /// Download a public firmware artifact over HTTPS, with a bounded body and
+    /// redirects confined to the original origin. Check vendor-specific format
+    /// and integrity before caching or uploading the returned image.
+    pub async fn download_https(
+        url: reqwest::Url,
+        filename: String,
+        max_bytes: usize,
+    ) -> anyhow::Result<Self> {
+        ensure!(
+            url.scheme() == "https" && url.username().is_empty() && url.password().is_none(),
+            "Firmware download requires an HTTPS URL without credentials"
+        );
+        let origin = url.origin();
+        let client = reqwest::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                if attempt.previous().len() >= 5
+                    || attempt.url().origin() != origin
+                    || !attempt.url().username().is_empty()
+                    || attempt.url().password().is_some()
+                {
+                    return attempt.error("Unexpected firmware download redirect");
+                }
+                attempt.follow()
+            }))
+            .timeout(Duration::from_secs(300))
+            .build()?;
+        let mut response = client.get(url).send().await?.error_for_status()?;
+        let expected = response.content_length();
+        ensure!(
+            expected.is_none_or(|size| size <= max_bytes as u64),
+            "Firmware image exceeds the download size limit"
+        );
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            ensure!(
+                chunk.len() <= max_bytes - bytes.len(),
+                "Firmware image exceeds the download size limit"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        ensure!(
+            !bytes.is_empty() && expected.is_none_or(|size| size == bytes.len() as u64),
+            "Firmware image download is empty or incomplete"
+        );
+        Ok(Self::new(filename, bytes))
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> anyhow::Result<Self> {

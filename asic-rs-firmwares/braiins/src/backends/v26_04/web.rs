@@ -1,11 +1,18 @@
 use once_cell::sync::OnceCell;
-use std::{net::IpAddr, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
 
 use anyhow;
-use asic_rs_core::{data::command::MinerCommand, traits::miner::*};
+use asic_rs_core::{
+    data::{command::MinerCommand, firmware::FirmwareImage},
+    traits::miner::*,
+};
 use async_trait::async_trait;
-use reqwest::{Client, Method, Response};
+use reqwest::{Client, Method, Response, StatusCode, multipart};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use tokio::sync::RwLock;
 
 /// Braiins WebAPI client
@@ -199,6 +206,56 @@ impl BraiinsWebAPI {
     pub async fn restore_stock_os(&self) -> anyhow::Result<()> {
         self.send_command("upgrade/restore-stock", true, None, Method::POST)
             .await?;
+        Ok(())
+    }
+
+    pub(super) async fn system_upgrade(&self, image: FirmwareImage) -> anyhow::Result<()> {
+        self.ensure_authenticated().await?;
+        let token = self
+            .bearer_token
+            .read()
+            .await
+            .clone()
+            .ok_or(BraiinsError::Unauthorized)?;
+        let metadata = serde_json::json!({
+            "disable_cleanup": false,
+            "discard_settings": false,
+            "hash": format!("{:x}", Sha256::digest(&image.bytes)),
+            "size": image.bytes.len(),
+        });
+        let form = multipart::Form::new()
+            .part(
+                "metadata",
+                multipart::Part::text(metadata.to_string()).mime_str("application/json")?,
+            )
+            .part(
+                "data",
+                multipart::Part::bytes(image.bytes)
+                    .file_name(image.filename)
+                    .mime_str("application/octet-stream")?,
+            );
+        let address = SocketAddr::new(self.ip, self.port);
+        let response = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(300))
+            .build()?
+            .post(format!("http://{address}/api/v1/upgrade/system-upgrade"))
+            .bearer_auth(token)
+            .multipart(form)
+            .send()
+            .await?;
+        let status = response.status();
+        if status == StatusCode::UNAUTHORIZED {
+            *self.bearer_token.write().await = None;
+        }
+        if status != StatusCode::NO_CONTENT {
+            return Err(BraiinsError::HttpError {
+                status: status.as_u16(),
+                body: response.text().await.unwrap_or_default(),
+            }
+            .into());
+        }
         Ok(())
     }
 
