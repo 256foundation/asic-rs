@@ -103,6 +103,16 @@ impl LatestFirmware {
     }
 
     async fn download(self) -> Result<FirmwareImage> {
+        let key = format!(
+            "{}#sha256={}&size={}",
+            self.url,
+            self.sha256.to_ascii_lowercase(),
+            self.size
+        );
+        FirmwareImage::cached_download(&key, self.download_image()).await
+    }
+
+    async fn download_image(self) -> Result<FirmwareImage> {
         let mut response = github_client()?
             .get(self.url)
             .send()

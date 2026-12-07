@@ -1169,6 +1169,8 @@ pub trait UpgradeFirmware {
 
     /// Apply the latest available firmware. The backend handles the download
     /// and upload or delegates to the miner's updater.
+    /// Backends that download images can share them across miners with
+    /// [`FirmwareImage::cached_download`].
     ///
     /// Returns `true` when the miner confirms the update was applied or started,
     /// and `false` when no newer firmware is available.
