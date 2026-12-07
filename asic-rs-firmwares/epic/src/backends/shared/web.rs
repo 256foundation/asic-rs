@@ -69,7 +69,7 @@ impl WebAPIClient for PowerPlayWebAPI {
 }
 
 impl PowerPlayWebAPI {
-    async fn sha256_hex(bytes: &[u8]) -> String {
+    pub(super) async fn sha256_hex(bytes: &[u8]) -> String {
         let mut hasher = Sha256::new();
         for chunk in bytes.chunks(64 * 1024) {
             hasher.update(chunk);

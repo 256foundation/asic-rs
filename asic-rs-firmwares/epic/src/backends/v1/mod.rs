@@ -2054,18 +2054,15 @@ impl UpgradeFirmware for PowerPlayV1 {
         &self,
         client: &dyn APIClient,
     ) -> anyhow::Result<FirmwareStats> {
-        let data = DataCollector::new_with_client(self, client)
-            .collect(&[DataField::ControlBoardVersion, DataField::FirmwareVersion])
-            .await;
-        let platform = data.extract_nested::<String>(DataField::ControlBoardVersion, "platform");
-        let cpu = data.extract_nested::<String>(DataField::ControlBoardVersion, "cpu");
-        let repository =
-            releases::repository(platform.as_deref(), cpu.as_deref(), &self.device_info.make)?;
-        let current_version = self
-            .parse_firmware_version(&data)
-            .as_deref()
-            .and_then(releases::parse_version);
-        releases::check(repository, current_version).await
+        releases::check(client, &self.device_info).await
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        releases::supports_auto_upgrade(&self.device_info)
+    }
+
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        releases::auto_upgrade(self, &self.device_info, &self.web).await
     }
 
     async fn upgrade_firmware(&self, image: FirmwareImage) -> anyhow::Result<bool> {
