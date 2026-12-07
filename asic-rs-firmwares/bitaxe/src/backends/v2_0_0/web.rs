@@ -1,14 +1,17 @@
-use std::{net::IpAddr, time::Duration};
+use std::{
+    net::{IpAddr, SocketAddr},
+    time::Duration,
+};
 
 use once_cell::sync::OnceCell;
 
-use anyhow;
+use anyhow::{self, Context, ensure};
 use asic_rs_core::{
-    data::command::MinerCommand,
+    data::{command::MinerCommand, firmware::FirmwareImage},
     traits::miner::{APIClient, WebAPIClient},
 };
 use async_trait::async_trait;
-use reqwest::{Client, Method, Response};
+use reqwest::{Client, Method, Response, header, redirect, retry};
 use serde_json::Value;
 use tokio::time::timeout;
 
@@ -122,6 +125,58 @@ impl BitaxeWebAPI {
             timeout: Duration::from_secs(5),
             retries: 1,
         }
+    }
+
+    pub(in crate::backends) async fn upgrade_firmware(
+        &self,
+        image: FirmwareImage,
+    ) -> anyhow::Result<bool> {
+        let FirmwareImage { filename, bytes } = image;
+        let (endpoint, confirmation) = match filename.as_str() {
+            "www.bin" => {
+                // The stock AxeOS SPIFFS image fills its 3 MiB partition.
+                ensure!(
+                    bytes.len() == 3 * 1024 * 1024,
+                    "Unexpected Bitaxe www.bin size"
+                );
+                ("OTAWWW", "WWW update complete")
+            }
+            "esp-miner.bin" => {
+                // The ESP-IDF application descriptor distinguishes an app from a bootloader.
+                ensure!(
+                    bytes.starts_with(&[0xe9])
+                        && bytes.get(32..36) == Some(0xabcd_5432_u32.to_le_bytes().as_slice()),
+                    "Invalid Bitaxe application image"
+                );
+                ("OTA", "Firmware update complete")
+            }
+            _ => anyhow::bail!("Expected a Bitaxe esp-miner.bin or www.bin OTA image"),
+        };
+
+        let address = SocketAddr::new(self.ip, self.port);
+        let response = Client::builder()
+            .redirect(redirect::Policy::none())
+            .retry(retry::never())
+            .timeout(Duration::from_secs(300))
+            .build()?
+            .post(format!("http://{address}/api/system/{endpoint}"))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(bytes)
+            .send()
+            .await
+            .with_context(|| format!("Bitaxe did not confirm the {filename} upload"))?;
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .with_context(|| format!("Could not read the Bitaxe response for {filename}"))?;
+
+        ensure!(
+            status.is_success() && body.trim_start().starts_with(confirmation),
+            "Bitaxe did not confirm the {filename} upload (HTTP {status}): {}",
+            body.trim()
+        );
+        Ok(true)
     }
 
     fn build_client() -> Result<Client, BitaxeError> {
