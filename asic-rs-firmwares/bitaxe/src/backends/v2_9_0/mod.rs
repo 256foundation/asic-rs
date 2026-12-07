@@ -15,7 +15,7 @@ use asic_rs_core::{
         command::MinerCommand,
         device::{DeviceInfo, HashAlgorithm},
         fan::FanData,
-        firmware::FirmwareImage,
+        firmware::{FirmwareImage, FirmwareStats},
         hashrate::{HashRate, HashRateUnit},
         message::{MessageSeverity, MinerMessage},
         operating_state::OperatingState,
@@ -631,6 +631,33 @@ impl UpgradeFirmware for Bitaxe290 {
     }
 
     fn supports_upgrade_firmware(&self) -> bool {
+        true
+    }
+
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        self.web.auto_upgrade_firmware().await
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        true
+    }
+
+    async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
+        self.check_firmware_update_with_client(self).await
+    }
+
+    async fn check_firmware_update_with_client(
+        &self,
+        client: &dyn APIClient,
+    ) -> anyhow::Result<FirmwareStats> {
+        super::releases::check(client).await
+    }
+
+    fn supports_check_firmware_update_with_client(&self) -> bool {
+        true
+    }
+
+    fn supports_check_firmware_update(&self) -> bool {
         true
     }
 }

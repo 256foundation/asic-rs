@@ -251,6 +251,11 @@ impl Miner {
     fn supports_upgrade_firmware(&self, py: Python<'_>) -> bool {
         self.with_miner(py, |miner| miner.supports_upgrade_firmware())
     }
+    /// Whether this miner supports applying the latest available firmware.
+    #[getter]
+    fn supports_auto_upgrade_firmware(&self, py: Python<'_>) -> bool {
+        self.with_miner(py, |miner| miner.supports_auto_upgrade_firmware())
+    }
     /// Whether this miner can validate and resolve firmware without uploading it.
     #[getter]
     fn supports_prepare_firmware(&self, py: Python<'_>) -> bool {
@@ -1004,6 +1009,18 @@ impl Miner {
             let inner = inner.read().await;
             inner
                 .upgrade_firmware(image)
+                .await
+                .map_err(|e| PyRuntimeError::new_err(e.to_string()))
+        })
+    }
+
+    /// Apply the latest firmware. Returns false when no newer release is available.
+    pub fn auto_upgrade_firmware<'a>(&self, py: Python<'a>) -> PyResult<PyAwaitable<bool>> {
+        let inner = Arc::clone(&self.inner);
+        future_into_py(py, async move {
+            let inner = inner.read().await;
+            inner
+                .auto_upgrade_firmware()
                 .await
                 .map_err(|e| PyRuntimeError::new_err(e.to_string()))
         })

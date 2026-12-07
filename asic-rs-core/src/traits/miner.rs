@@ -1167,6 +1167,19 @@ pub trait UpgradeFirmware {
         false
     }
 
+    /// Apply the latest available firmware. The backend handles the download
+    /// and upload or delegates to the miner's updater.
+    ///
+    /// Returns `true` when the miner confirms the update was applied or started,
+    /// and `false` when no newer firmware is available.
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        anyhow::bail!("Automatic firmware updates are not supported on this platform");
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        false
+    }
+
     /// Check whether a newer firmware is available for this miner.
     ///
     /// This is an on-demand call (it typically queries the vendor's release

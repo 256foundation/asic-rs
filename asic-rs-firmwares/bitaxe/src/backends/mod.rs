@@ -8,6 +8,7 @@ pub use v2_0_0::Bitaxe200;
 pub use v2_9_0::Bitaxe290;
 pub use v2_14_0::Bitaxe2140;
 
+mod releases;
 pub mod v2_0_0;
 pub mod v2_14_0;
 pub mod v2_9_0;

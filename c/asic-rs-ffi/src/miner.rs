@@ -258,6 +258,7 @@ pub unsafe extern "C" fn asic_rs_miner_supports_json(miner: *const AsicMiner) ->
                 "pools_config": m.supports_pools_config(),
                 "stratum_v2": m.supports_stratum_v2(),
                 "upgrade_firmware": m.supports_upgrade_firmware(),
+                "auto_upgrade_firmware": m.supports_auto_upgrade_firmware(),
                 "prepare_firmware": m.supports_prepare_firmware(),
                 "check_firmware_update": m.supports_check_firmware_update(),
                 "timezone_config": m.supports_timezone_config(),
@@ -1218,6 +1219,17 @@ pub unsafe extern "C" fn asic_rs_miner_upgrade_firmware(
                 block_on(FirmwareImage::from_file_async(&path))?.map_err(|e| e.to_string())?;
             result_bool(block_on(m.upgrade_firmware(image))?)
         })
+    })
+}
+
+/// Apply the latest firmware, returning 1 if started, 0 if current, or -1 on error.
+///
+/// # Safety
+/// `miner` must be a live handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_auto_upgrade_firmware(miner: *const AsicMiner) -> i32 {
+    ffi_guard(-1, || {
+        miner_control(miner, |m| result_bool(block_on(m.auto_upgrade_firmware())?))
     })
 }
 
