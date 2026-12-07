@@ -1,6 +1,6 @@
 use std::{collections::HashMap, fmt::Display, net::IpAddr, str::FromStr, time::Duration};
 
-use anyhow;
+use anyhow::{self, Context};
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
@@ -16,7 +16,7 @@ use asic_rs_core::{
         command::MinerCommand,
         device::DeviceInfo,
         fan::FanData,
-        firmware::FirmwareImage,
+        firmware::{FirmwareImage, FirmwareStats},
         hashrate::{HashRate, HashRateUnit},
         message::{MessageSeverity, MinerMessage},
         miner::{MiningMode, TuningTarget},
@@ -1288,6 +1288,45 @@ impl SupportsScalingConfig for AntMinerV2020 {
 
 #[async_trait]
 impl UpgradeFirmware for AntMinerV2020 {
+    fn supports_check_firmware_update(&self) -> bool {
+        true
+    }
+
+    fn supports_check_firmware_update_with_client(&self) -> bool {
+        true
+    }
+
+    async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
+        self.check_firmware_update_with_client(self).await
+    }
+
+    async fn check_firmware_update_with_client(
+        &self,
+        client: &dyn APIClient,
+    ) -> anyhow::Result<FirmwareStats> {
+        let (stats, _) = super::releases::check(self, client).await?;
+        Ok(stats)
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        true
+    }
+
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        let (stats, artifact) = super::releases::check(self, self).await?;
+        stats
+            .current_version
+            .as_ref()
+            .context("Unknown installed Antminer firmware version")?;
+        if !stats.update_available() {
+            return Ok(false);
+        }
+        let image =
+            super::releases::download(artifact.context("Missing Antminer firmware artifact")?)
+                .await?;
+        self.upgrade_firmware(image).await
+    }
+
     async fn prepare_firmware(&self, image: FirmwareImage) -> anyhow::Result<FirmwareImage> {
         let miner = self.get_miner_type_info().await?;
         resolve_firmware_image(image, &miner).await

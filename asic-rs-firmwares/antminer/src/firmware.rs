@@ -186,7 +186,7 @@ async fn get_model_with_auth(
     }
 }
 
-fn parse_version_date(fw_version: &str) -> Option<semver::Version> {
+pub(crate) fn parse_version_date(fw_version: &str) -> Option<semver::Version> {
     let cleaned: String = {
         let mut parts: Vec<&str> = fw_version.split_whitespace().collect();
         if parts.len() > 4 {
