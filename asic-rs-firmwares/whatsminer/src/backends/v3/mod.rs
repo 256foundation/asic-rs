@@ -18,6 +18,7 @@ use asic_rs_core::{
         command::MinerCommand,
         device::{DeviceInfo, HashAlgorithm},
         fan::FanData,
+        firmware::FirmwareStats,
         hashrate::{HashRate, HashRateUnit},
         message::{MessageSeverity, MinerMessage},
         miner::{MiningMode, TuningTarget},
@@ -834,6 +835,48 @@ impl SupportsScalingConfig for WhatsMinerV3 {
 
 #[async_trait]
 impl UpgradeFirmware for WhatsMinerV3 {
+    fn supports_check_firmware_update(&self) -> bool {
+        true
+    }
+
+    fn supports_check_firmware_update_with_client(&self) -> bool {
+        true
+    }
+
+    async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
+        self.check_firmware_update_with_client(self).await
+    }
+
+    async fn check_firmware_update_with_client(
+        &self,
+        client: &dyn APIClient,
+    ) -> anyhow::Result<FirmwareStats> {
+        let (stats, _) =
+            super::shared::releases::check(self, client, &self.device_info.model).await?;
+        Ok(stats)
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        true
+    }
+
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        let (stats, artifact) =
+            super::shared::releases::check(self, self, &self.device_info.model).await?;
+        stats
+            .current_version
+            .as_ref()
+            .context("Unknown installed WhatsMiner firmware version")?;
+        if !stats.update_available() {
+            return Ok(false);
+        }
+        let image = super::shared::releases::download(
+            artifact.context("Missing WhatsMiner firmware artifact")?,
+        )
+        .await?;
+        self.upgrade_firmware(image).await
+    }
+
     async fn upgrade_firmware(
         &self,
         image: asic_rs_core::data::firmware::FirmwareImage,

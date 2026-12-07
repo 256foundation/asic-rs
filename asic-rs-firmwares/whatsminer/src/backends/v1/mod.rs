@@ -15,6 +15,7 @@ use asic_rs_core::{
         command::MinerCommand,
         device::{DeviceInfo, HashAlgorithm},
         fan::FanData,
+        firmware::FirmwareStats,
         hashrate::{HashRate, HashRateUnit},
         message::{MessageSeverity, MinerMessage},
         miner::TuningTarget,
@@ -692,6 +693,27 @@ impl SupportsScalingConfig for WhatsMinerV1 {
 
 #[async_trait]
 impl UpgradeFirmware for WhatsMinerV1 {
+    fn supports_check_firmware_update(&self) -> bool {
+        true
+    }
+
+    fn supports_check_firmware_update_with_client(&self) -> bool {
+        true
+    }
+
+    async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
+        self.check_firmware_update_with_client(self).await
+    }
+
+    async fn check_firmware_update_with_client(
+        &self,
+        client: &dyn APIClient,
+    ) -> anyhow::Result<FirmwareStats> {
+        let (stats, _) =
+            super::shared::releases::check(self, client, &self.device_info.model).await?;
+        Ok(stats)
+    }
+
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
