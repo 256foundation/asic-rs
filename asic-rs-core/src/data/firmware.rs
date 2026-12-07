@@ -1,10 +1,12 @@
-use std::path::Path;
+use std::{future::Future, path::Path};
 
 use anyhow::Context;
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
 use semver::Version;
 use tokio::io::AsyncReadExt;
+
+mod cache;
 
 /// Result of requesting that an aftermarket miner OS restore the manufacturer OS.
 ///
@@ -140,6 +142,20 @@ pub struct FirmwareImage {
 impl FirmwareImage {
     pub fn new(filename: String, bytes: Vec<u8>) -> Self {
         Self { filename, bytes }
+    }
+
+    /// Reuse a validated firmware download across miners in this process.
+    ///
+    /// Use a key that identifies one immutable artifact and its validation
+    /// requirements, such as a versioned download URL and published digest.
+    /// The future must validate the image before returning it. Concurrent
+    /// callers for the same key share successful downloads. Failed downloads
+    /// can be retried. The cache retains up to 16 images and 512 MiB of payloads.
+    pub async fn cached_download(
+        key: &str,
+        download: impl Future<Output = anyhow::Result<Self>>,
+    ) -> anyhow::Result<Self> {
+        cache::DOWNLOADS.get_or_download(key, download).await
     }
 
     pub fn from_file(path: impl AsRef<Path>) -> anyhow::Result<Self> {
