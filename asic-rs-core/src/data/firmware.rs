@@ -187,6 +187,11 @@ impl FirmwareImage {
             .timeout(Duration::from_secs(300))
             .build()?;
         let mut response = client.get(url).send().await?.error_for_status()?;
+        ensure!(
+            response.status() == reqwest::StatusCode::OK,
+            "Expected a complete firmware response, received HTTP {}",
+            response.status()
+        );
         let expected = response.content_length();
         ensure!(
             expected.is_none_or(|size| size <= max_bytes as u64),
