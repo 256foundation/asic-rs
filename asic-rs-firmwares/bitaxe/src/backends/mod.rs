@@ -7,10 +7,12 @@ use asic_rs_core::traits::{
 pub use v2_0_0::Bitaxe200;
 pub use v2_9_0::Bitaxe290;
 pub use v2_14_0::Bitaxe2140;
+pub use v2_15_0::Bitaxe2150;
 
 mod releases;
 pub mod v2_0_0;
 pub mod v2_14_0;
+pub mod v2_15_0;
 pub mod v2_9_0;
 
 pub struct Bitaxe;
@@ -25,6 +27,8 @@ impl MinerConstructor for Bitaxe {
             Box::new(Bitaxe290::new(ip, model))
         } else if Bitaxe2140::validate(version.as_ref()) {
             Box::new(Bitaxe2140::new(ip, model))
+        } else if Bitaxe2150::validate(version.as_ref()) {
+            Box::new(Bitaxe2150::new(ip, model))
         } else {
             Box::new(Bitaxe290::new(ip, model))
         }
@@ -46,11 +50,14 @@ mod tests {
             (Some("v2.13.0"), false),
             (Some("v2.14.0-b3"), false),
             (Some("v2.14.0"), true),
+            (Some("v2.14.2"), true),
+            (Some("v2.15.0-beta.1"), true),
             (Some("v2.15.0"), true),
         ] {
             let parsed = version.map(|v| Version::parse(v.trim_start_matches('v')).unwrap());
             let miner = Bitaxe::new(ip, BitaxeModel::Supra, parsed);
             assert_eq!(miner.supports_stratum_v2(), expected, "{version:?}");
+            assert_eq!(miner.supports_pools_config(), expected, "{version:?}");
         }
     }
 }

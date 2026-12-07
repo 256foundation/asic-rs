@@ -1,6 +1,6 @@
 use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
 
-use anyhow;
+use anyhow::{self, Context, ensure};
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigField, ConfigLocation},
@@ -30,14 +30,17 @@ use async_trait::async_trait;
 use macaddr::MacAddr;
 use measurements::{AngularVelocity, Frequency, Power, Temperature, Voltage};
 use semver::Version;
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 use web::{Bitaxe2140WebAPI, BitaxeWebAPI};
 
+use super::v2_0_0::web::Bitaxe200WebAPI;
 use crate::firmware::BitaxeFirmware;
 
 mod web;
 
 pub(crate) const MIN_VERSION: Version = Version::new(2, 14, 0);
+
+const POOL_PREFIXES: [&str; 2] = ["stratum", "fallbackStratum"];
 
 #[derive(Debug)]
 pub struct Bitaxe2140 {
@@ -48,7 +51,7 @@ pub struct Bitaxe2140 {
 
 impl Bitaxe2140 {
     pub fn new(ip: IpAddr, model: impl MinerModel) -> Self {
-        Bitaxe2140 {
+        Self {
             ip,
             web: BitaxeWebAPI::new(ip, 80),
             device_info: DeviceInfo::new(model, BitaxeFirmware::default(), HashAlgorithm::SHA256),
@@ -485,62 +488,63 @@ impl GetDevFeeConnected for Bitaxe2140 {}
 impl GetIsMining for Bitaxe2140 {}
 impl GetPools for Bitaxe2140 {
     fn parse_pools(&self, data: &HashMap<DataField, Value>) -> Vec<PoolGroupData> {
-        let main_url =
-            data.extract_nested_or::<String>(DataField::Pools, "stratumURL", String::new());
-        let main_port = data.extract_nested_or::<u64>(DataField::Pools, "stratumPort", 0);
         let accepted_share = data.extract_nested::<u64>(DataField::Pools, "sharesAccepted");
         let rejected_share = data.extract_nested::<u64>(DataField::Pools, "sharesRejected");
-        let main_user = data.extract_nested::<String>(DataField::Pools, "stratumUser");
-
         let is_using_fallback =
             data.extract_nested_or::<bool>(DataField::Pools, "isUsingFallbackStratum", false);
 
-        let main_pool_url = PoolURL {
-            scheme: PoolScheme::StratumV1,
-            host: main_url,
-            port: main_port as u16,
-            pubkey: None,
-        };
+        let pools = POOL_PREFIXES
+            .into_iter()
+            .enumerate()
+            .map(|(index, prefix)| {
+                let field = |suffix: &str| {
+                    data.get(&DataField::Pools)?
+                        .get(format!("{prefix}{suffix}"))
+                };
+                let protocol = field("Protocol").and_then(Value::as_str);
+                let scheme = match protocol {
+                    Some("SV2") => PoolScheme::StratumV2,
+                    _ if field("TLS").is_some_and(|tls| {
+                        tls.as_bool() == Some(true) || tls.as_u64().is_some_and(|mode| mode > 0)
+                    }) =>
+                    {
+                        PoolScheme::StratumV1SSL
+                    }
+                    _ => PoolScheme::StratumV1,
+                };
+                let pubkey = field("V2AuthorityPubkey")
+                    .and_then(Value::as_str)
+                    .filter(|key| scheme == PoolScheme::StratumV2 && !key.is_empty())
+                    .map(str::to_owned);
 
-        let main_pool_data = PoolData {
-            position: Some(0),
-            url: Some(main_pool_url),
-            accepted_shares: accepted_share,
-            rejected_shares: rejected_share,
-            last_share_time: None,
-            active: Some(!is_using_fallback),
-            alive: None,
-            user: main_user,
-        };
-
-        // Extract fallback pool data
-        let fallback_url =
-            data.extract_nested_or::<String>(DataField::Pools, "fallbackStratumURL", String::new());
-        let fallback_port =
-            data.extract_nested_or::<u64>(DataField::Pools, "fallbackStratumPort", 0);
-        let fallback_user = data.extract_nested(DataField::Pools, "fallbackStratumUser");
-        let fallback_pool_url = PoolURL {
-            scheme: PoolScheme::StratumV1,
-            host: fallback_url,
-            port: fallback_port as u16,
-            pubkey: None,
-        };
-
-        let fallback_pool_data = PoolData {
-            position: Some(1),
-            url: Some(fallback_pool_url),
-            accepted_shares: accepted_share,
-            rejected_shares: rejected_share,
-            last_share_time: None,
-            active: Some(is_using_fallback),
-            alive: None,
-            user: fallback_user,
-        };
+                PoolData {
+                    position: Some(index as u16),
+                    url: Some(PoolURL {
+                        scheme,
+                        host: field("URL")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        port: field("Port")
+                            .and_then(Value::as_u64)
+                            .and_then(|port| u16::try_from(port).ok())
+                            .unwrap_or_default(),
+                        pubkey,
+                    }),
+                    accepted_shares: accepted_share,
+                    rejected_shares: rejected_share,
+                    last_share_time: None,
+                    active: Some((index == 1) == is_using_fallback),
+                    alive: None,
+                    user: field("User").and_then(Value::as_str).map(str::to_owned),
+                }
+            })
+            .collect();
 
         vec![PoolGroupData {
             name: String::new(),
             quota: 1,
-            pools: vec![main_pool_data, fallback_pool_data],
+            pools,
         }]
     }
 }
@@ -569,13 +573,85 @@ impl SupportsPoolsConfig for Bitaxe2140 {
         Ok(self
             .get_pools()
             .await
-            .iter()
-            .map(|g| g.clone().into())
+            .into_iter()
+            .map(|group| {
+                let mut config = PoolGroupConfig::from(group);
+                if config
+                    .pools
+                    .last()
+                    .is_some_and(|pool| pool.url.host.is_empty())
+                {
+                    config.pools.pop();
+                }
+                for pool in &mut config.pools {
+                    pool.password.clear();
+                }
+                config
+            })
             .collect())
     }
 
+    async fn set_pools_config(&self, config: Vec<PoolGroupConfig>) -> anyhow::Result<bool> {
+        let pool_count: usize = config.iter().map(|group| group.pools.len()).sum();
+        ensure!(pool_count > 0, "Bitaxe expects at least one pool");
+        let pools = config.iter().flat_map(|group| &group.pools);
+        let mut settings = Map::new();
+        for (prefix, pool) in POOL_PREFIXES.into_iter().zip(pools) {
+            ensure!(
+                !pool.url.host.is_empty() && pool.url.port != 0,
+                "Bitaxe pools need a host and port"
+            );
+            let protocol = match pool.url.scheme {
+                PoolScheme::StratumV2 => "SV2",
+                PoolScheme::StratumV1 | PoolScheme::StratumV1SSL => "SV1",
+            };
+            settings.insert(format!("{prefix}Protocol"), json!(protocol));
+            settings.insert(format!("{prefix}URL"), json!(pool.url.host));
+            settings.insert(format!("{prefix}Port"), json!(pool.url.port));
+            settings.insert(format!("{prefix}User"), json!(pool.username));
+            let password = if pool.password.is_empty() {
+                "x"
+            } else {
+                pool.password.as_str()
+            };
+            settings.insert(format!("{prefix}Password"), json!(password));
+            if pool.url.scheme == PoolScheme::StratumV2 {
+                const BASE58: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+                let key = pool.url.pubkey.as_deref().unwrap_or_default();
+                ensure!(
+                    key.is_empty()
+                        || ((40..=52).contains(&key.len())
+                            && key.bytes().all(|b| BASE58.contains(&b))),
+                    "Bitaxe expects an SV2 authority public key in Base58"
+                );
+                settings.insert(format!("{prefix}V2AuthorityPubkey"), json!(key));
+            } else {
+                let tls = if pool.url.scheme == PoolScheme::StratumV1SSL {
+                    2
+                } else {
+                    0
+                };
+                settings.insert(format!("{prefix}TLS"), json!(tls));
+            }
+        }
+        if pool_count > POOL_PREFIXES.len() {
+            tracing::info!(
+                miner_ip = %self.ip,
+                pool_limit = POOL_PREFIXES.len(),
+                skipped_pools = pool_count - POOL_PREFIXES.len(),
+                "Bitaxe pool limit reached, skipping extra pools"
+            );
+        }
+        self.web.update_settings(Value::Object(settings)).await?;
+        self.web
+            .restart()
+            .await
+            .context("Bitaxe pool settings were saved but the restart could not be confirmed")?;
+        Ok(true)
+    }
+
     fn supports_pools_config(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -684,7 +760,7 @@ impl Validate for Bitaxe2140 {
     type Firmware = BitaxeFirmware;
 
     fn validate(version: Option<&semver::Version>) -> bool {
-        version.is_some_and(|v| v >= &MIN_VERSION)
+        version.is_some_and(|v| v >= &MIN_VERSION && (v.major, v.minor) == (2, 14))
     }
 }
 
@@ -708,3 +784,109 @@ impl SetHashboardsEnabled for Bitaxe2140 {}
 
 impl SetTuningPercent for Bitaxe2140 {}
 impl SupportsPresets for Bitaxe2140 {}
+
+#[cfg(test)]
+mod tests {
+    use asic_rs_makes_bitaxe::models::BitaxeModel;
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
+        net::TcpListener,
+    };
+
+    use super::*;
+
+    #[tokio::test]
+    async fn updates_first_two_pools_and_restarts_after_empty_acknowledgment() -> anyhow::Result<()>
+    {
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let mut miner = Bitaxe2140::new(addr.ip(), BitaxeModel::Supra);
+        miner.web = BitaxeWebAPI::new(addr.ip(), addr.port());
+        let key = "9awtMD5KQgvRUh2yFbjVeT7b6hjipWcAsQHd6wEhgtDT9soosna";
+        let url = format!("stratum2+tcp://stratum.braiins.com:3333/{key}");
+        let pool_info = json!({
+            "stratumProtocol": "SV1",
+            "stratumURL": "old.example.com",
+            "stratumPort": 3333,
+            "stratumUser": "account.worker",
+            "fallbackStratumProtocol": "SV2",
+            "fallbackStratumURL": "stratum.braiins.com",
+            "fallbackStratumPort": 3333,
+            "fallbackStratumV2AuthorityPubkey": key,
+        });
+        let firmware = async {
+            for (expected_request, response) in [
+                ("GET /api/system/info HTTP/1.1\r\n", pool_info.to_string()),
+                ("PATCH /api/system HTTP/1.1\r\n", String::new()),
+                ("POST /api/system/restart HTTP/1.1\r\n", "{}".to_owned()),
+            ] {
+                let (stream, _) = listener.accept().await?;
+                let mut stream = BufReader::new(stream);
+                let mut line = String::new();
+                stream.read_line(&mut line).await?;
+                assert_eq!(line, expected_request);
+                let mut content_length = 0;
+                loop {
+                    line.clear();
+                    assert!(stream.read_line(&mut line).await? > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some(length) = line.strip_prefix("content-length:") {
+                        content_length = length.trim().parse()?;
+                    }
+                }
+                if expected_request.starts_with("PATCH") {
+                    let mut body = vec![0; content_length];
+                    stream.read_exact(&mut body).await?;
+                    assert_eq!(
+                        serde_json::from_slice::<Value>(&body)?,
+                        json!({
+                            "stratumProtocol": "SV2",
+                            "stratumURL": "stratum.braiins.com",
+                            "stratumPort": 3333,
+                            "stratumV2AuthorityPubkey": key,
+                            "stratumUser": "account.worker",
+                            "stratumPassword": "x",
+                            "fallbackStratumProtocol": "SV2",
+                            "fallbackStratumURL": "stratum.braiins.com",
+                            "fallbackStratumPort": 3333,
+                            "fallbackStratumV2AuthorityPubkey": key,
+                            "fallbackStratumUser": "",
+                            "fallbackStratumPassword": "custom",
+                        })
+                    );
+                }
+                let reply = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}",
+                    response.len()
+                );
+                stream.get_mut().write_all(reply.as_bytes()).await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        };
+        let configure = async {
+            assert!(miner.supports_pools_config());
+            let mut config = miner.get_pools_config().await?;
+            let pools = &mut config[0].pools;
+            assert_eq!(pools[1].url.to_string(), url);
+            assert!(pools[0].password.is_empty());
+            pools[0].url = PoolURL::from(url);
+            pools[1].password = "custom".to_owned();
+            let mut skipped_pool = pools[0].clone();
+            skipped_pool.url.host.clear();
+            config.push(PoolGroupConfig {
+                name: "extra".to_owned(),
+                quota: 1,
+                pools: vec![skipped_pool],
+            });
+            assert!(miner.set_pools_config(config).await?);
+            Ok::<_, anyhow::Error>(())
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::try_join!(firmware, configure)
+        })
+        .await??;
+        Ok(())
+    }
+}
