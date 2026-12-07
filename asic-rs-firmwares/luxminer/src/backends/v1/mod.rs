@@ -24,7 +24,7 @@ use asic_rs_core::{
         command::MinerCommand,
         device::{DeviceInfo, HashAlgorithm},
         fan::FanData,
-        firmware::RestoreStockOsResult,
+        firmware::{FirmwareStats, RestoreStockOsResult},
         hashrate::{HashRate, HashRateUnit},
         message::{MessageSeverity, MinerComponent, MinerMessage},
         miner::TuningTarget,
@@ -1639,6 +1639,72 @@ impl UpgradeFirmware for LuxMinerV1 {
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
+
+    fn supports_check_firmware_update(&self) -> bool {
+        true
+    }
+
+    fn supports_check_firmware_update_with_client(&self) -> bool {
+        true
+    }
+
+    async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
+        self.check_firmware_update_with_client(self).await
+    }
+
+    async fn check_firmware_update_with_client(
+        &self,
+        client: &dyn APIClient,
+    ) -> anyhow::Result<FirmwareStats> {
+        let response = client
+            .get_api_result(&MinerCommand::RPC {
+                command: "updatecheck",
+                parameters: None,
+            })
+            .await?;
+        let packages = response["UPDATES"]
+            .as_array()
+            .context("LuxOS did not return update packages")?;
+        let package = packages
+            .iter()
+            .find(|package| package["Package"].as_str() == Some("luxminer"))
+            .context("LuxOS did not return the luxminer package")?;
+        let version = |field: &str| -> anyhow::Result<Option<semver::Version>> {
+            let value = package[field]
+                .as_str()
+                .context("Missing LuxOS package version")?;
+            if value.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(
+                semver::Version::parse(value).context("Invalid LuxOS package version")?,
+            ))
+        };
+        Ok(FirmwareStats {
+            current_version: version("Installed")?,
+            latest_version: version("Available")?,
+            firmware: None,
+        })
+    }
+
+    fn supports_auto_upgrade_firmware(&self) -> bool {
+        true
+    }
+
+    /// Trigger the miner's configured manual update action, which defaults to
+    /// downloading and applying the update. Success confirms the trigger.
+    async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        let stats = self.check_firmware_update().await?;
+        stats
+            .current_version
+            .as_ref()
+            .context("LuxOS did not report an installed luxminer version")?;
+        if !stats.update_available() {
+            return Ok(false);
+        }
+        self.rpc.send_command("updaterun", true, None).await?;
+        Ok(true)
+    }
 }
 
 impl HasAuth for LuxMinerV1 {}
@@ -2305,6 +2371,28 @@ mod tests {
             ("removegroup".to_string(), Some("0".to_string()))
         );
 
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn checks_luxminer_package_through_supplied_client() -> anyhow::Result<()> {
+        let miner = LuxMinerV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19KPro);
+        let api = MockAPIClient::new(HashMap::from([(
+            MinerCommand::RPC {
+                command: "updatecheck",
+                parameters: None,
+            },
+            json!({"UPDATES": [
+                {"Package": "luxupdate", "Installed": "20240926.41622.35", "Available": ""},
+                {"Package": "luxminer", "Installed": "20240926.41622.35", "Available": "20240927.41622.35"}
+            ]}),
+        )]));
+        let stats = miner.check_firmware_update_with_client(&api).await?;
+        assert!(stats.update_available());
+        assert_eq!(
+            stats.latest_version,
+            Some(semver::Version::new(20240927, 41622, 35))
+        );
         Ok(())
     }
 
