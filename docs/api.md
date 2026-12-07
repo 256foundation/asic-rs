@@ -165,6 +165,7 @@ Python exposes matching `supports_*` properties; Go returns them from
 | `supports_restore_stock_os` | `restore_stock_os()` |
 | `supports_prepare_firmware` | `prepare_firmware(...)` |
 | `supports_upgrade_firmware` | `upgrade_firmware(...)` |
+| `supports_auto_upgrade_firmware` | `auto_upgrade_firmware()` |
 | `supports_check_firmware_update` | `check_firmware_update()` |
 
 All miner handles also expose `revalidate()`, which re-runs that backend's
@@ -176,9 +177,15 @@ and may query miner metadata to select a compatible payload, but it never starts
 an upload. The returned `FirmwareImage` contains the filename and bytes that an
 upgrade would use.
 
+Use `auto_upgrade_firmware()` whenever `supports_auto_upgrade_firmware` is enabled.
+The backend handles the download and upload or delegates to the miner's
+updater. The method returns `true` when the miner confirms the update was
+applied or started, and `false` when no newer release is available.
+
 `check_firmware_update()` is an on-demand, read-only check returning installed
-and latest versions and, when resolved, a firmware download source. Braiins
-v26.04 queries the miner's update service. ePIC queries GitHub's latest release
+and latest versions and, when resolved, a firmware download source. Bitaxe
+reports the official ESP-Miner OTA image. Braiins v26.04 queries the miner's
+update service. ePIC queries GitHub's latest release
 API, using `epicblockchain/powerplay-antminer` for STM32 UMC boards and
 `epicblockchain/umcos-antminer` for recognized stock control boards. Unknown
 ePIC board identities and legacy VolcMiner Xilinx boards return an error.

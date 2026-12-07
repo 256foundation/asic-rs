@@ -13,7 +13,9 @@ use asic_rs_core::{
 use async_trait::async_trait;
 use reqwest::{Client, Method, Response, header, redirect, retry};
 use serde_json::Value;
-use tokio::time::timeout;
+use tokio::{sync::Mutex, time::timeout};
+
+use crate::backends::releases;
 
 /// Bitaxe WebAPI client for communicating with Bitaxe and similar miners
 #[derive(Debug)]
@@ -23,6 +25,7 @@ pub struct BitaxeWebAPI {
     port: u16,
     timeout: Duration,
     retries: u32,
+    firmware_update: Mutex<()>,
 }
 
 #[async_trait]
@@ -124,6 +127,7 @@ impl BitaxeWebAPI {
             port,
             timeout: Duration::from_secs(5),
             retries: 1,
+            firmware_update: Mutex::new(()),
         }
     }
 
@@ -131,6 +135,25 @@ impl BitaxeWebAPI {
         &self,
         image: FirmwareImage,
     ) -> anyhow::Result<bool> {
+        let _update = self
+            .firmware_update
+            .try_lock()
+            .context("A Bitaxe firmware update is already in progress")?;
+        self.upload_firmware(image).await
+    }
+
+    pub(in crate::backends) async fn auto_upgrade_firmware(&self) -> anyhow::Result<bool> {
+        let _update = self
+            .firmware_update
+            .try_lock()
+            .context("A Bitaxe firmware update is already in progress")?;
+        let Some(image) = releases::download_update(self).await? else {
+            return Ok(false);
+        };
+        self.upload_firmware(image).await
+    }
+
+    async fn upload_firmware(&self, image: FirmwareImage) -> anyhow::Result<bool> {
         let FirmwareImage { filename, bytes } = image;
         let (endpoint, confirmation) = match filename.as_str() {
             "www.bin" => {

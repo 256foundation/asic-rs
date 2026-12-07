@@ -680,3 +680,10 @@ func (m *Miner) UpgradeFirmware(path string) (bool, error) {
 		return C.asic_rs_miner_upgrade_firmware(ptr, cs)
 	})
 }
+
+// AutoUpgradeFirmware applies the latest firmware. It returns false when no newer release is available.
+func (m *Miner) AutoUpgradeFirmware() (bool, error) {
+	return m.control(func(ptr *C.AsicMiner) C.int32_t {
+		return C.asic_rs_miner_auto_upgrade_firmware(ptr)
+	})
+}

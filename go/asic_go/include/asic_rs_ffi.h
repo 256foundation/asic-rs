@@ -592,4 +592,10 @@ int32_t asic_rs_miner_change_password(struct AsicMiner *miner, const char *passw
 // `miner` must be a live handle; `path` must be a valid C string.
 int32_t asic_rs_miner_upgrade_firmware(const struct AsicMiner *miner, const char *path);
 
+// Apply the latest firmware, returning 1 if started, 0 if current, or -1 on error.
+//
+// # Safety
+// `miner` must be a live handle.
+int32_t asic_rs_miner_auto_upgrade_firmware(const struct AsicMiner *miner);
+
 #endif  /* ASIC_RS_FFI_H */
