@@ -49,7 +49,7 @@ mod tests {
 
     use asic_rs_core::{
         data::{collector::DataField, command::MinerCommand},
-        traits::miner::{GetSessionBestShare, MinerConstructor, Validate},
+        traits::miner::{GetMinerData, GetSessionBestShare, MinerConstructor, Validate},
     };
     use semver::Version;
 
@@ -208,6 +208,44 @@ mod tests {
                 )])),
                 Some(12_904_207_043.0)
             );
+        }
+    }
+
+    #[test]
+    fn stock_parsers_discard_non_finite_hashrates() {
+        let ip = [127, 0, 0, 1].into();
+        let miners: [Box<dyn GetMinerData>; 3] = [
+            Box::new(AntMinerV2018::new(ip, AntMinerModel::S19)),
+            Box::new(AntMinerV2020::new(ip, AntMinerModel::S19)),
+            Box::new(AntMinerV202307::new(ip, AntMinerModel::S19)),
+        ];
+
+        for miner in miners {
+            for invalid in ["NaN", "inf", "-inf", "-1"] {
+                let data = HashMap::from([
+                    (DataField::Hashrate, json!({"GHS 5s": invalid})),
+                    (
+                        DataField::ExpectedHashrate,
+                        json!({"hashrate": invalid, "unit": "GH/s"}),
+                    ),
+                    (
+                        DataField::Hashboards,
+                        json!({
+                            "rate_unit": "GH/s",
+                            "chain_rate1": invalid,
+                            "chain_rate2": "0",
+                            "chain_rate3": 12500.0,
+                        }),
+                    ),
+                ]);
+                assert!(miner.parse_hashrate(&data).is_none(), "{invalid}");
+                assert!(miner.parse_expected_hashrate(&data).is_none(), "{invalid}");
+                let boards = miner.parse_hashboards(&data);
+                assert!(boards[0].hashrate.is_none(), "{invalid}");
+                assert_eq!(boards[0].active, Some(false));
+                assert_eq!(boards[1].hashrate.as_ref().unwrap().value, 0.0);
+                assert_eq!(boards[2].hashrate.as_ref().unwrap().value, 12.5);
+            }
         }
     }
 }

@@ -512,20 +512,21 @@ impl GetHashboards for ElphapexV1 {
             board.hashrate = chain
                 .get("rate_real")
                 .and_then(Self::parse_f64)
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|rate| HashRate {
                     value: rate,
                     unit,
                     algo: self.device_info.algo,
                 });
-            board.expected_hashrate =
-                chain
-                    .get("rate_ideal")
-                    .and_then(Self::parse_f64)
-                    .map(|rate| HashRate {
-                        value: rate,
-                        unit,
-                        algo: self.device_info.algo,
-                    });
+            board.expected_hashrate = chain
+                .get("rate_ideal")
+                .and_then(Self::parse_f64)
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|rate| HashRate {
+                    value: rate,
+                    unit,
+                    algo: self.device_info.algo,
+                });
             board.working_chips = chain
                 .get("asic_num")
                 .and_then(Self::parse_u64)
@@ -579,6 +580,9 @@ impl GetHashrate for ElphapexV1 {
             .and_then(|unit| HashRateUnit::from_str(unit).ok())
             .unwrap_or(HashRateUnit::MegaHash);
 
+        if !rate.is_finite() || rate < 0.0 {
+            return None;
+        }
         Some(HashRate {
             value: rate,
             unit,
@@ -604,6 +608,9 @@ impl GetExpectedHashrate for ElphapexV1 {
             .and_then(|unit| HashRateUnit::from_str(unit).ok())
             .unwrap_or(HashRateUnit::MegaHash);
 
+        if !rate.is_finite() || rate < 0.0 {
+            return None;
+        }
         Some(HashRate {
             value: rate,
             unit,

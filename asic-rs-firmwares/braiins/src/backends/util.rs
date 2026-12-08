@@ -79,6 +79,7 @@ pub(in crate::backends) fn tuner_constraints_capabilities(
             target
                 .pointer(&format!("/{key}/terahash_per_second"))
                 .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|value| {
                     TuningTarget::HashRate(HashRate {
                         value,
@@ -132,6 +133,7 @@ fn parse_tagged_tuning_target(
     let hashrate = value
         .get(&hashrate_key)
         .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+        .filter(|value| value.is_finite() && *value >= 0.0)
         .map(|value| {
             TuningTarget::HashRate(HashRate {
                 value,

@@ -526,6 +526,7 @@ impl GetHashboards for ApolloV2 {
             .or_else(|| as_u64(slot.get("pwrOn")).map(|u| u > 0));
         let hashrate = ghs
             .or_else(|| as_f64(stats.pointer("/master/intervals/int_30/bySol")))
+            .filter(|value| value.is_finite() && *value >= 0.0)
             .map(|f| {
                 HashRate {
                     value: f,
@@ -538,8 +539,9 @@ impl GetHashboards for ApolloV2 {
         let mut board = BoardData::with_state(0, chips, None, active);
         board.working_chips = chips;
         board.hashrate = hashrate;
-        board.expected_hashrate =
-            as_f64(stats.pointer("/master/intervals/int_30/byDiff")).map(|f| {
+        board.expected_hashrate = as_f64(stats.pointer("/master/intervals/int_30/byDiff"))
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
                 HashRate {
                     value: f,
                     unit: HashRateUnit::GigaHash,
@@ -563,27 +565,31 @@ impl GetHashboards for ApolloV2 {
 
 impl GetHashrate for ApolloV2 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        as_f64(data.get(&DataField::Hashrate)).map(|f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        as_f64(data.get(&DataField::Hashrate))
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for ApolloV2 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        as_f64(data.get(&DataField::ExpectedHashrate)).map(|f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        as_f64(data.get(&DataField::ExpectedHashrate))
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 

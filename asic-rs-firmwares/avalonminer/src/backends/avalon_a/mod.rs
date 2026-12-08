@@ -642,14 +642,16 @@ impl GetHashboards for AvalonAMiner {
             for board in hashboards.iter_mut() {
                 let idx = board.position as usize;
 
-                board.hashrate = summary_f64(summary, "MGHS", idx).map(|rate| {
-                    HashRate {
-                        value: rate,
-                        unit: HashRateUnit::GigaHash,
-                        algo: self.device_info.algo,
-                    }
-                    .as_default_unit()
-                });
+                board.hashrate = summary_f64(summary, "MGHS", idx)
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .map(|rate| {
+                        HashRate {
+                            value: rate,
+                            unit: HashRateUnit::GigaHash,
+                            algo: self.device_info.algo,
+                        }
+                        .as_default_unit()
+                    });
 
                 board.board_temperature =
                     summary_f64(summary, "HBITemp", idx).map(Temperature::from_celsius);
@@ -752,14 +754,16 @@ impl GetHashboards for AvalonAMiner {
         for board in hashboards.iter_mut() {
             let idx = board.position as usize;
 
-            board.hashrate = array_f64(hb_info, "MGHS", idx).map(|r| {
-                HashRate {
-                    value: r,
-                    unit: HashRateUnit::GigaHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            });
+            board.hashrate = array_f64(hb_info, "MGHS", idx)
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|r| {
+                    HashRate {
+                        value: r,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
 
             board.board_temperature =
                 array_f64(hb_info, "MTavg", idx).map(Temperature::from_celsius);
@@ -841,27 +845,31 @@ impl GetHashboards for AvalonAMiner {
 
 impl GetHashrate for AvalonAMiner {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for AvalonAMiner {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 

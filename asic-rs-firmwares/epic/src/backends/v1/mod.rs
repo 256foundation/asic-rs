@@ -928,6 +928,7 @@ impl GetHashboards for PowerPlayV1 {
                     let hashrate_arr = board.get("Hashrate").and_then(|v| v.as_array());
                     hashboard.hashrate = hashrate_arr
                         .and_then(|arr| arr.first().and_then(|v| v.as_f64()))
+                        .filter(|value| value.is_finite() && *value >= 0.0)
                         .map(|h| {
                             HashRate {
                                 value: h,
@@ -947,13 +948,19 @@ impl GetHashboards for PowerPlayV1 {
                     hashboard.expected_hashrate = board_chip_count
                         .zip(hashes_per_clock)
                         .zip(hashboard.frequency)
-                        .map(|((chips, hashes_per_clock), frequency)| {
-                            HashRate {
-                                value: chips as f64 * hashes_per_clock * frequency.as_megahertz(),
-                                unit: HashRateUnit::MegaHash,
-                                algo: self.device_info.algo,
+                        .and_then(|((chips, hashes_per_clock), frequency)| {
+                            let value = chips as f64 * hashes_per_clock * frequency.as_megahertz();
+                            if !value.is_finite() || value < 0.0 {
+                                return None;
                             }
-                            .as_default_unit()
+                            Some(
+                                HashRate {
+                                    value,
+                                    unit: HashRateUnit::MegaHash,
+                                    algo: self.device_info.algo,
+                                }
+                                .as_default_unit(),
+                            )
                         });
                     hashboard.board_temperature = board
                         .get("Temperature")
@@ -1079,14 +1086,18 @@ impl GetHashboards for PowerPlayV1 {
                         if let Some(chip) = hashboard.chips.get_mut(chip_no) {
                             chip.position = chip_no as u16;
                             chip.working = Some(true);
-                            chip.hashrate = Some(
-                                HashRate {
-                                    value: hr,
-                                    unit: HashRateUnit::MegaHash,
-                                    algo: self.device_info.algo,
-                                }
-                                .as_default_unit(),
-                            );
+                            chip.hashrate = if hr.is_finite() && hr >= 0.0 {
+                                Some(
+                                    HashRate {
+                                        value: hr,
+                                        unit: HashRateUnit::MegaHash,
+                                        algo: self.device_info.algo,
+                                    }
+                                    .as_default_unit(),
+                                )
+                            } else {
+                                None
+                            };
                         }
                     }
                 }
@@ -1130,6 +1141,9 @@ impl GetHashrate for PowerPlayV1 {
             })
         });
 
+        if !total_hashrate.is_finite() || total_hashrate < 0.0 {
+            return None;
+        }
         Some(
             HashRate {
                 value: total_hashrate,
@@ -1143,14 +1157,16 @@ impl GetHashrate for PowerPlayV1 {
 
 impl GetExpectedHashrate for PowerPlayV1 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::TeraHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::TeraHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
@@ -1278,6 +1294,9 @@ fn parse_tuning_target_value_from_stats(
     }
 
     let hr_unit = unit.parse::<HashRateUnit>().ok()?;
+    if !target.is_finite() || target < 0.0 {
+        return None;
+    }
     Some(TuningTarget::HashRate(
         HashRate {
             value: target,

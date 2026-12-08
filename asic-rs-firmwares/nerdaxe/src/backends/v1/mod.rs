@@ -277,14 +277,18 @@ impl GetHashboards for NerdAxeV1 {
         };
         let chip_data = data.get(&DataField::Chips);
 
-        board.hashrate = api_data.get("hashRate").and_then(|v| v.as_f64()).map(|f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        });
+        board.hashrate = api_data
+            .get("hashRate")
+            .and_then(|v| v.as_f64())
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            });
         // `vrTemp` is the VR/board sensor; `temp` is the ASIC chip sensor.
         let chip_temp = api_data
             .get("temp")
@@ -320,13 +324,19 @@ impl GetHashboards for NerdAxeV1 {
             .and_then(|v| v.as_u64())
             .zip(board.working_chips)
             .zip(board.frequency)
-            .map(|((core_count, chips), freq)| {
-                HashRate {
-                    value: core_count as f64 * chips as f64 * freq.as_gigahertz(),
-                    unit: HashRateUnit::GigaHash,
-                    algo: self.device_info.algo,
+            .and_then(|((core_count, chips), freq)| {
+                let value = core_count as f64 * chips as f64 * freq.as_gigahertz();
+                if !value.is_finite() || value < 0.0 {
+                    return None;
                 }
-                .as_default_unit()
+                Some(
+                    HashRate {
+                        value,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit(),
+                )
             });
         if chip_data.is_some() {
             board.chips = vec![ChipData {
@@ -346,14 +356,16 @@ impl GetHashboards for NerdAxeV1 {
 }
 impl GetHashrate for NerdAxeV1 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 impl GetExpectedHashrate for NerdAxeV1 {
@@ -372,13 +384,17 @@ impl GetExpectedHashrate for NerdAxeV1 {
             Frequency::from_megahertz,
         );
 
+        let value = core_count as f64
+            * total_chips.unwrap_or(0) as f64
+            * board_frequency
+                .unwrap_or(Frequency::from_megahertz(0f64))
+                .as_gigahertz();
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(
             HashRate {
-                value: core_count as f64
-                    * total_chips.unwrap_or(0) as f64
-                    * board_frequency
-                        .unwrap_or(Frequency::from_megahertz(0f64))
-                        .as_gigahertz(),
+                value,
                 unit: HashRateUnit::GigaHash,
                 algo: self.device_info.algo,
             }

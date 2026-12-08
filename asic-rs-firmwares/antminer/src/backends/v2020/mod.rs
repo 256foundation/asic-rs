@@ -698,6 +698,7 @@ impl GetHashboards for AntMinerV2020 {
             board.hashrate = stats_data
                 .get(&format!("chain_rate{idx}"))
                 .and_then(Self::parse_f64_field)
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|r| {
                     HashRate {
                         value: r,
@@ -765,6 +766,9 @@ impl GetHashrate for AntMinerV2020 {
             })
         })?;
 
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(
             HashRate {
                 value,
@@ -782,6 +786,9 @@ impl GetExpectedHashrate for AntMinerV2020 {
         let value = field?
             .pointer("/hashrate")
             .and_then(Self::parse_f64_field)?;
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(
             HashRate {
                 value,

@@ -410,6 +410,7 @@ impl GetHashboards for WhatsMinerV3 {
             board.hashrate = hashboard_data
                 .pointer(&format!("/edevs/{idx}/hash-average"))
                 .and_then(|val| val.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -421,6 +422,7 @@ impl GetHashboards for WhatsMinerV3 {
             board.expected_hashrate = hashboard_data
                 .pointer(&format!("/edevs/{idx}/factory-hash"))
                 .and_then(|val| val.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -465,26 +467,30 @@ impl GetHashboards for WhatsMinerV3 {
 }
 impl GetHashrate for WhatsMinerV3 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::TeraHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::TeraHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 impl GetExpectedHashrate for WhatsMinerV3 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::TeraHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::TeraHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 impl GetFans for WhatsMinerV3 {

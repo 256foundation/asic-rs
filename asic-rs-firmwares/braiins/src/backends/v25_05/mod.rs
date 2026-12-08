@@ -544,6 +544,7 @@ impl GetHashboards for BraiinsV2505 {
             board.hashrate = solver
                 .pointer("/realHashrate/mhs5S")
                 .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -552,14 +553,18 @@ impl GetHashboards for BraiinsV2505 {
                     }
                     .as_default_unit()
                 });
-            board.expected_hashrate = solver.get("nominalMhs").and_then(|v| v.as_f64()).map(|f| {
-                HashRate {
-                    value: f,
-                    unit: HashRateUnit::MegaHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            });
+            board.expected_hashrate = solver
+                .get("nominalMhs")
+                .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|f| {
+                    HashRate {
+                        value: f,
+                        unit: HashRateUnit::MegaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
 
             // Temperature names changed to SCREAMING_SNAKE_CASE in 25.05 and now include
             // distinct INLET and OUTLET entries alongside MAX_BOARD and MAX_CHIP.
@@ -609,27 +614,31 @@ impl GetHashboards for BraiinsV2505 {
 
 impl GetHashrate for BraiinsV2505 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for BraiinsV2505 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 

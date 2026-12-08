@@ -845,7 +845,12 @@ impl GetHashboards for LuxMinerV1 {
             HashAlgorithm::Equihash => (HashRateUnit::KiloSol, HashRateUnit::Sol),
             _ => (HashRateUnit::GigaHash, HashRateUnit::MegaHash),
         };
-        let hashrate = |value, unit| HashRate { value, unit, algo }.as_default_unit();
+        let hashrate = |value: f64, unit| {
+            if !value.is_finite() || value < 0.0 {
+                return None;
+            }
+            Some(HashRate { value, unit, algo }.as_default_unit())
+        };
 
         for board in boards.iter_mut() {
             let idx = board.position as usize;
@@ -858,7 +863,7 @@ impl GetHashboards for LuxMinerV1 {
                 board.expected_hashrate = dev
                     .get("Nominal MHS")
                     .and_then(Self::parse_f64)
-                    .map(|value| hashrate(value, nominal_unit));
+                    .and_then(|value| hashrate(value, nominal_unit));
                 board.serial_number = dev
                     .get("SerialNumber")
                     .and_then(|v| v.as_str())
@@ -869,7 +874,7 @@ impl GetHashboards for LuxMinerV1 {
                 board.hashrate = stats
                     .get(format!("chain_rate{b_id}"))
                     .and_then(Self::parse_f64)
-                    .map(|value| hashrate(value, stats_unit));
+                    .and_then(|value| hashrate(value, stats_unit));
                 board.board_temperature = stats
                     .get(format!("temp_pcb{b_id}"))
                     .and_then(|v| v.as_str())
@@ -938,7 +943,7 @@ impl GetHashboards for LuxMinerV1 {
                                 hashrate: o
                                     .get("GHS 1m")
                                     .and_then(Self::parse_f64)
-                                    .map(|value| hashrate(value, stats_unit)),
+                                    .and_then(|value| hashrate(value, stats_unit)),
                                 frequency: o
                                     .get("Frequency")
                                     .and_then(|v| v.as_f64())
@@ -992,6 +997,9 @@ impl GetHashrate for LuxMinerV1 {
             HashAlgorithm::Equihash => HashRateUnit::KiloSol,
             _ => HashRateUnit::GigaHash,
         };
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(HashRate { value, unit, algo }.as_default_unit())
     }
 }
@@ -1008,6 +1016,9 @@ impl GetExpectedHashrate for LuxMinerV1 {
             HashAlgorithm::Equihash => HashRateUnit::Sol,
             _ => HashRateUnit::MegaHash,
         };
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(HashRate { value, unit, algo }.as_default_unit())
     }
 }

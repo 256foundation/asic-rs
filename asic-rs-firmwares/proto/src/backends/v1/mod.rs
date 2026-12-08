@@ -528,20 +528,28 @@ impl GetHashboards for ProtoV1 {
 
             let telemetry_hashrate = telemetry.pointer("/hashrate/value").and_then(Value::as_f64);
 
-            board.hashrate = telemetry_hashrate.map(|ths| {
-                HashRate {
-                    value: ths,
-                    unit: HashRateUnit::TeraHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            });
+            board.hashrate = telemetry_hashrate
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|ths| {
+                    HashRate {
+                        value: ths,
+                        unit: HashRateUnit::TeraHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
 
             board.expected_hashrate = ideal_hashrate
-                .map(|ghs| HashRate {
-                    value: ghs / board_count,
-                    unit: HashRateUnit::GigaHash,
-                    algo: self.device_info.algo,
+                .and_then(|ghs| {
+                    let value = ghs / board_count;
+                    if !value.is_finite() || value < 0.0 {
+                        return None;
+                    }
+                    Some(HashRate {
+                        value,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    })
                 })
                 .map(|hr| hr.as_default_unit());
 
@@ -576,27 +584,31 @@ impl GetHashboards for ProtoV1 {
 
 impl GetHashrate for ProtoV1 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |ths| {
-            HashRate {
-                value: ths,
-                unit: HashRateUnit::TeraHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|ths| {
+                HashRate {
+                    value: ths,
+                    unit: HashRateUnit::TeraHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for ProtoV1 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |ghs| {
-            HashRate {
-                value: ghs,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|ghs| {
+                HashRate {
+                    value: ghs,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 

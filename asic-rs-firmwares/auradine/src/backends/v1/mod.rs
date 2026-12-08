@@ -696,14 +696,18 @@ impl GetHashboards for AuradineV1 {
                     .map(Temperature::from_celsius);
                 hashboard.inlet_chip_temperature = hashboard.board_temperature;
                 hashboard.outlet_chip_temperature = hashboard.board_temperature;
-                hashboard.hashrate = board.get("MHS 5s").and_then(Value::as_f64).map(|value| {
-                    HashRate {
-                        value,
-                        unit: HashRateUnit::MegaHash,
-                        algo: self.device_info.algo,
-                    }
-                    .as_default_unit()
-                });
+                hashboard.hashrate = board
+                    .get("MHS 5s")
+                    .and_then(Value::as_f64)
+                    .filter(|value| value.is_finite() && *value >= 0.0)
+                    .map(|value| {
+                        HashRate {
+                            value,
+                            unit: HashRateUnit::MegaHash,
+                            algo: self.device_info.algo,
+                        }
+                        .as_default_unit()
+                    });
                 hashboard.serial_number = serials_data
                     .and_then(|sns| sns.get(position))
                     .and_then(Value::as_str)
@@ -986,27 +990,31 @@ impl GetHashboards for AuradineV1 {
 
 impl GetHashrate for AuradineV1 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |value| {
-            HashRate {
-                value,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| {
+                HashRate {
+                    value,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for AuradineV1 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |value| {
-            HashRate {
-                value,
-                unit: HashRateUnit::TeraHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|value| {
+                HashRate {
+                    value,
+                    unit: HashRateUnit::TeraHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
@@ -1080,6 +1088,9 @@ impl GetWattage for AuradineV1 {
 impl GetTuningTarget for AuradineV1 {
     fn parse_tuning_target(&self, data: &HashMap<DataField, Value>) -> Option<TuningTarget> {
         if let Some(ths) = data.extract::<f64>(DataField::TuningTarget) {
+            if !ths.is_finite() || ths < 0.0 {
+                return None;
+            }
             return Some(TuningTarget::HashRate(
                 HashRate {
                     value: ths,
@@ -1097,6 +1108,9 @@ impl GetTuningTarget for AuradineV1 {
         }
 
         if let Some(ths) = mode.get("Ths").and_then(Value::as_f64) {
+            if !ths.is_finite() || ths < 0.0 {
+                return None;
+            }
             return Some(TuningTarget::HashRate(
                 HashRate {
                     value: ths,

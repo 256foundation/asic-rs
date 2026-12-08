@@ -673,17 +673,18 @@ impl MaraV1 {
                     .filter_map(|chip| {
                         let position = chip.get("index")?.as_u64()? as u16;
 
-                        let hashrate =
-                            chip.get("hashrate_avg")
-                                .and_then(|hr| hr.as_f64())
-                                .map(|value| {
-                                    HashRate {
-                                        value,
-                                        unit: HashRateUnit::GigaHash,
-                                        algo: self.device_info.algo,
-                                    }
-                                    .as_default_unit()
-                                });
+                        let hashrate = chip
+                            .get("hashrate_avg")
+                            .and_then(|hr| hr.as_f64())
+                            .filter(|value| value.is_finite() && *value >= 0.0)
+                            .map(|value| {
+                                HashRate {
+                                    value,
+                                    unit: HashRateUnit::GigaHash,
+                                    algo: self.device_info.algo,
+                                }
+                                .as_default_unit()
+                            });
 
                         let voltage = chip
                             .get("voltage")
@@ -750,22 +751,30 @@ impl GetHashboards for MaraV1 {
                 .and_then(|temps| temps.get(idx))
                 .and_then(|v| v.as_object());
 
-            board.hashrate = hb.get("hashrate_avg").and_then(|v| v.as_f64()).map(|f| {
-                HashRate {
-                    value: f,
-                    unit: HashRateUnit::GigaHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            });
-            board.expected_hashrate = hb.get("hashrate_ideal").and_then(|v| v.as_f64()).map(|f| {
-                HashRate {
-                    value: f,
-                    unit: HashRateUnit::GigaHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            });
+            board.hashrate = hb
+                .get("hashrate_avg")
+                .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|f| {
+                    HashRate {
+                        value: f,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
+            board.expected_hashrate = hb
+                .get("hashrate_ideal")
+                .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|f| {
+                    HashRate {
+                        value: f,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
 
             if let Some(temps_obj) = temps_obj {
                 if let Some(temp_pcb) = temps_obj.get("temperature_pcb").and_then(|v| v.as_array())
@@ -822,27 +831,31 @@ impl GetHashboards for MaraV1 {
 
 impl GetHashrate for MaraV1 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |rate| {
-            HashRate {
-                value: rate,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|rate| {
+                HashRate {
+                    value: rate,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for MaraV1 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |rate| {
-            HashRate {
-                value: rate,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|rate| {
+                HashRate {
+                    value: rate,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
