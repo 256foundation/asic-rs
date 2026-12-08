@@ -400,6 +400,7 @@ impl GetHashboards for WhatsMinerV2 {
             board.hashrate = hashboard_data
                 .pointer(&format!("/DEVS/{idx}/MHS av"))
                 .and_then(|val| val.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -411,6 +412,7 @@ impl GetHashboards for WhatsMinerV2 {
             board.expected_hashrate = hashboard_data
                 .pointer(&format!("/DEVS/{idx}/Factory GHS"))
                 .and_then(|val| val.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -457,26 +459,30 @@ impl GetHashboards for WhatsMinerV2 {
 }
 impl GetHashrate for WhatsMinerV2 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 impl GetExpectedHashrate for WhatsMinerV2 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 impl GetFans for WhatsMinerV2 {

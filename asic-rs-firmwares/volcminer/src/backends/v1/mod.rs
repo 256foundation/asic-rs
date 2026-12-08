@@ -432,6 +432,7 @@ impl GetHashboards for VolcMinerV1 {
                 let hashrate = stats_data
                     .get(&format!("chain_rate{idx}"))
                     .and_then(Self::parse_f64)
+                    .filter(|value| value.is_finite() && *value >= 0.0)
                     .map(|rate| HashRate {
                         value: rate,
                         unit: HashRateUnit::MegaHash,
@@ -499,6 +500,7 @@ impl GetHashboards for VolcMinerV1 {
             board.hashrate = dev
                 .get("chain_rate")
                 .and_then(Self::parse_f64)
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|rate| HashRate {
                     value: rate,
                     unit: HashRateUnit::MegaHash,
@@ -524,6 +526,9 @@ impl GetHashrate for VolcMinerV1 {
             .get("MHS 5s")
             .or_else(|| summary.get("ghs5s"))
             .and_then(Self::parse_f64)?;
+        if !hashrate.is_finite() || hashrate < 0.0 {
+            return None;
+        }
         Some(HashRate {
             value: hashrate,
             unit: HashRateUnit::MegaHash,

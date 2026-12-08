@@ -458,6 +458,7 @@ impl GetHashboards for SealMinerV2025 {
                 let hashrate = stats
                     .get(format!("{i} MHS(2m)"))
                     .and_then(|v| v.as_f64())
+                    .filter(|value| value.is_finite() && *value >= 0.0)
                     .map(|mhs| {
                         HashRate {
                             value: mhs,
@@ -469,6 +470,7 @@ impl GetHashboards for SealMinerV2025 {
                 let ideal_hashrate = stats
                     .get(format!("{i} MHS(Ideal)"))
                     .and_then(|v| v.as_f64())
+                    .filter(|value| value.is_finite() && *value >= 0.0)
                     .map(|mhs| {
                         HashRate {
                             value: mhs,
@@ -506,27 +508,31 @@ impl GetHashboards for SealMinerV2025 {
 
 impl GetHashrate for SealMinerV2025 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |mhs| {
-            HashRate {
-                value: mhs,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|mhs| {
+                HashRate {
+                    value: mhs,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for SealMinerV2025 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |mhs| {
-            HashRate {
-                value: mhs,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|mhs| {
+                HashRate {
+                    value: mhs,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 

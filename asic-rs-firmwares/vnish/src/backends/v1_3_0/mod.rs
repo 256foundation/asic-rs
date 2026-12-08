@@ -499,6 +499,7 @@ impl GetHashboards for VnishV130 {
             board.hashrate = ["/hashrate_rt", "/hr_realtime"]
                 .iter()
                 .find_map(|&p| chain.pointer(p).and_then(|v| v.as_f64()))
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -510,6 +511,7 @@ impl GetHashboards for VnishV130 {
             board.expected_hashrate = ["/hashrate_ideal", "/hr_nominal"]
                 .iter()
                 .find_map(|&p| chain.pointer(p).and_then(|v| v.as_f64()))
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -556,8 +558,11 @@ impl GetHashboards for VnishV130 {
                             .iter()
                             .enumerate()
                             .map(|(idx, chip)| {
-                                let hashrate =
-                                    chip.pointer("/hr").and_then(|v| v.as_f64()).map(|f| {
+                                let hashrate = chip
+                                    .pointer("/hr")
+                                    .and_then(|v| v.as_f64())
+                                    .filter(|value| value.is_finite() && *value >= 0.0)
+                                    .map(|f| {
                                         {
                                             HashRate {
                                                 value: f,
@@ -626,6 +631,9 @@ impl GetHashrate for VnishV130 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
         let field = data.get(&DataField::Hashrate);
         let value = field?.pointer("/hashrate")?.as_f64()?;
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(
             HashRate {
                 value,
@@ -647,6 +655,9 @@ impl GetExpectedHashrate for VnishV130 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
         let field = data.get(&DataField::ExpectedHashrate);
         let value = field?.pointer("/hashrate")?.as_f64()?;
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
         Some(
             HashRate {
                 value,

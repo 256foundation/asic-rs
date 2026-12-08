@@ -543,6 +543,7 @@ impl GetHashboards for BraiinsV2503 {
             board.hashrate = solver
                 .pointer("/realHashrate/mhs5S")
                 .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
                 .map(|f| {
                     HashRate {
                         value: f,
@@ -551,14 +552,18 @@ impl GetHashboards for BraiinsV2503 {
                     }
                     .as_default_unit()
                 });
-            board.expected_hashrate = solver.get("nominalMhs").and_then(|v| v.as_f64()).map(|f| {
-                HashRate {
-                    value: f,
-                    unit: HashRateUnit::MegaHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            });
+            board.expected_hashrate = solver
+                .get("nominalMhs")
+                .and_then(|v| v.as_f64())
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|f| {
+                    HashRate {
+                        value: f,
+                        unit: HashRateUnit::MegaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
 
             // Temperatures are in a list with name/degreesC pairs
             if let Some(temps_array) = solver.get("temperatures").and_then(|v| v.as_array()) {
@@ -603,27 +608,31 @@ impl GetHashboards for BraiinsV2503 {
 
 impl GetHashrate for BraiinsV2503 {
     fn parse_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::Hashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::Hashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
 impl GetExpectedHashrate for BraiinsV2503 {
     fn parse_expected_hashrate(&self, data: &HashMap<DataField, Value>) -> Option<HashRate> {
-        data.extract_map::<f64, _>(DataField::ExpectedHashrate, |f| {
-            HashRate {
-                value: f,
-                unit: HashRateUnit::MegaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        })
+        data.extract::<f64>(DataField::ExpectedHashrate)
+            .filter(|value| value.is_finite() && *value >= 0.0)
+            .map(|f| {
+                HashRate {
+                    value: f,
+                    unit: HashRateUnit::MegaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            })
     }
 }
 
