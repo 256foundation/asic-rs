@@ -728,6 +728,55 @@ impl GetHashboards for AvalonQMiner {
         let summary = board_stats.and_then(|v| v.get("summary"));
         let lite_summary = board_stats.and_then(|v| v.get("lite_summary"));
 
+        // Use the total and every board's weights from one response.
+        let distribution = [summary, lite_summary]
+            .into_iter()
+            .flatten()
+            .find_map(|stats| {
+                let ghs = stats
+                    .get("GHSmm")?
+                    .as_f64()
+                    .filter(|rate| rate.is_finite() && *rate > 0.0)?;
+                let weights = hashboards
+                    .iter()
+                    .map(|board| {
+                        let idx = board.position;
+                        let cores = stats.get(format!("PLL{idx}"))?.as_array()?;
+                        let clocks = stats.get(format!("SF{idx}"))?.as_array()?;
+                        if cores.is_empty() || cores.len() != clocks.len() {
+                            return None;
+                        }
+
+                        cores
+                            .iter()
+                            .zip(clocks)
+                            .try_fold(0.0, |sum, (cores, clock)| {
+                                let cores = cores.as_u64()?;
+                                let clock = clock.as_u64()?;
+                                (cores == 0 || clock > 0)
+                                    .then_some(sum + cores as f64 * clock as f64)
+                            })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let total = weights.iter().sum::<f64>();
+                (total > 0.0).then_some((ghs, weights, total))
+            });
+        if let Some((ghs, weights, total)) = distribution {
+            // The per-core hashing multiplier cancels when allocating the miner's theoretical total.
+            for (board, weight) in hashboards.iter_mut().zip(weights) {
+                board.expected_hashrate = (weight > 0.0)
+                    .then(|| {
+                        HashRate {
+                            value: ghs * (weight / total),
+                            unit: HashRateUnit::GigaHash,
+                            algo: self.device_info.algo,
+                        }
+                        .as_default_unit()
+                    })
+                    .filter(|rate| rate.value.is_finite());
+            }
+        }
+
         fn summary_f64(summary: &Value, key: &str, idx: usize) -> Option<f64> {
             let value = summary.get(key)?;
             value
@@ -739,42 +788,6 @@ impl GetHashboards for AvalonQMiner {
 
         for board in hashboards.iter_mut() {
             let idx = board.position as usize;
-
-            // Pair the clock and core counts from the same response.
-            board.expected_hashrate =
-                [summary, lite_summary]
-                    .into_iter()
-                    .flatten()
-                    .find_map(|stats| {
-                        if stats.get("Core").and_then(Value::as_str) != Some("A3197S") {
-                            return None;
-                        }
-                        let cores = stats.get(format!("PLL{idx}"))?.as_array()?;
-                        let frequencies = stats.get(format!("SF{idx}"))?.as_array()?;
-                        if cores.len() != 4 || frequencies.len() != 4 {
-                            return None;
-                        }
-
-                        let core_mhz =
-                            cores
-                                .iter()
-                                .zip(frequencies)
-                                .try_fold(0.0, |sum, (cores, freq)| {
-                                    let cores = cores.as_u64()?;
-                                    let freq = freq.as_u64()?;
-                                    (cores == 0 || freq > 0)
-                                        .then_some(sum + cores as f64 * freq as f64)
-                                })?;
-                        // The A3197S has eight hashing units per core. Core-MHz × 8 gives MH/s.
-                        (core_mhz > 0.0).then(|| {
-                            HashRate {
-                                value: core_mhz * 8.0,
-                                unit: HashRateUnit::MegaHash,
-                                algo: self.device_info.algo,
-                            }
-                            .as_default_unit()
-                        })
-                    });
 
             let summary_value = |key| {
                 summary
@@ -1244,23 +1257,23 @@ mod tests {
         let data = HashMap::from([(
             DataField::Hashboards,
             json!({"summary": {
-                "Core": "A3197S",
                 "GHSmm": 223769.25,
                 "PLL0": [14596, 5189, 4820, 3363],
                 "PLL1": [10247, 3960, 4835, 8926],
                 "SF0": [309, 327, 348, 369],
-                "SF1": [309, 327, 348, 369]
+                "SF1": [309, 327, 348, 369],
+                "PLL2": [11765, 3086, 3634, 9483],
+                "SF2": [309, 327, 348, 369]
             }}),
         )]);
 
         let boards = miner.parse_hashboards(&data);
         assert_eq!(boards.len(), 3);
-        for (board, expected) in boards.iter().zip([73.002192, 75.500136]) {
+        for (board, expected) in boards.iter().zip([73.00219004, 75.50013398, 75.26692598]) {
             let rate = board.expected_hashrate.as_ref().unwrap();
             assert_eq!(rate.unit, HashRateUnit::TeraHash);
-            assert!((rate.value - expected).abs() < 1e-9);
+            assert!((rate.value - expected).abs() < 1e-8);
         }
-        assert!(boards[2].expected_hashrate.is_none());
     }
 
     #[test]
@@ -1334,7 +1347,7 @@ mod tests {
         assert_eq!(
             hashboards_without_chips[0].expected_hashrate,
             Some(HashRate {
-                value: 54.830592,
+                value: 55.03279,
                 unit: HashRateUnit::TeraHash,
                 algo: HashAlgorithm::SHA256,
             })
