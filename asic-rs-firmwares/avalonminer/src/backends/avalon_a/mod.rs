@@ -617,18 +617,59 @@ impl GetHashboards for AvalonAMiner {
                 })
                 .collect();
 
-        if data
-            .get(&DataField::Hashboards)
-            .and_then(|value| value.get("summary"))
-            .is_some()
-        {
+        let Some(stats) = data.get(&DataField::Hashboards) else {
+            return hashboards;
+        };
+        let summary = stats.get("summary");
+        let rate_stats = summary.unwrap_or(stats);
+        let from_ghs = |value| {
+            HashRate {
+                value,
+                unit: HashRateUnit::GigaHash,
+                algo: self.device_info.algo,
+            }
+            .as_default_unit()
+        };
+
+        if let [board] = hashboards.as_mut_slice() {
+            // A single-board miner's theoretical total belongs entirely to that board.
+            board.expected_hashrate = rate_stats
+                .get("GHSmm")
+                .and_then(Value::as_f64)
+                .filter(|rate| rate.is_finite() && *rate >= 0.0)
+                .map(from_ghs)
+                .filter(|rate| rate.value.is_finite());
+        } else if rate_stats.get("Core").and_then(Value::as_str) == Some("A3197S") {
+            for board in &mut hashboards {
+                let idx = board.position;
+                let Some((cores, frequencies)) = rate_stats
+                    .get(format!("PLL{idx}"))
+                    .and_then(Value::as_array)
+                    .zip(rate_stats.get(format!("SF{idx}")).and_then(Value::as_array))
+                else {
+                    continue;
+                };
+                if cores.len() != 4 || frequencies.len() != 4 {
+                    continue;
+                }
+
+                let core_mhz = cores
+                    .iter()
+                    .zip(frequencies)
+                    .try_fold(0.0, |sum, (cores, freq)| {
+                        let cores = cores.as_u64()?;
+                        let freq = freq.as_u64()?;
+                        (cores == 0 || freq > 0).then_some(sum + cores as f64 * freq as f64)
+                    });
+                // The A3197S has eight hashing units per core. Core-MHz × 8 gives MH/s.
+                board.expected_hashrate = core_mhz
+                    .filter(|total| *total > 0.0)
+                    .map(|total| from_ghs(total * 8.0 / 1000.0));
+            }
+        }
+
+        if let Some(summary) = summary {
             let hb_info = data.get(&DataField::Chips).and_then(|v| v.as_object());
-            let Some(summary) = data
-                .get(&DataField::Hashboards)
-                .and_then(|v| v.get("summary"))
-            else {
-                return hashboards;
-            };
 
             fn summary_f64(summary: &Value, key: &str, idx: usize) -> Option<f64> {
                 let value = summary.get(key)?;
@@ -723,7 +764,7 @@ impl GetHashboards for AvalonAMiner {
             return hashboards;
         }
 
-        let Some(hb_info) = data.get(&DataField::Hashboards).and_then(|v| v.as_object()) else {
+        let Some(hb_info) = stats.as_object() else {
             return hashboards;
         };
         let chip_info = data.get(&DataField::Chips).and_then(|v| v.as_object());
@@ -1164,6 +1205,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn test_avalon_a_board_expected_hashrates() -> anyhow::Result<()> {
+        let miner = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        // Clock and core counts from the 1566HU-258 capture in PR #482.
+        let stats = json!({
+            "STATS": [{"MM ID0": {
+                "Core": "A3197S",
+                "GHSmm": 223769.25,
+                "PLL0": [14596, 5189, 4820, 3363],
+                "PLL1": [10247, 3960, 4835, 8926],
+                "PLL2": [11765, 3086, 3634, 9483],
+                "SF0": [309, 327, 348, 369],
+                "SF1": [309, 327, 348, 369],
+                "SF2": [309, 327, 348, 369]
+            }}]
+        });
+        let mock_api = MockAPIClient::new(HashMap::from([(
+            MinerCommand::RPC {
+                command: "stats",
+                parameters: None,
+            },
+            stats,
+        )]));
+        let mut collector = DataCollector::new_with_client(&miner, &mock_api);
+        let mut data = collector.collect(&[DataField::Hashboards]).await;
+
+        let boards = miner.parse_hashboards(&data);
+        assert_eq!(boards.len(), 3);
+        for (board, expected) in boards.iter().zip([73.002192, 75.500136, 75.266928]) {
+            let rate = board.expected_hashrate.as_ref().unwrap();
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - expected).abs() < 1e-9);
+        }
+
+        data.get_mut(&DataField::Hashboards).unwrap()["SF0"] = json!([309, 327, 348]);
+        let boards = miner.parse_hashboards(&data);
+        assert!(boards[0].expected_hashrate.is_none());
+        assert!(boards[1].expected_hashrate.is_some());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_avalon_a() -> anyhow::Result<()> {
         let miner = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1246);
         let mut results = HashMap::new();
@@ -1198,6 +1280,7 @@ mod tests {
         let hashboards_without_chips = miner.parse_hashboards(&data);
         assert!(hashboards_without_chips[0].chips.is_empty());
         assert!(hashboards_without_chips[0].hashrate.is_some());
+        assert!(hashboards_without_chips[0].expected_hashrate.is_none());
         assert_eq!(hashboards_without_chips[0].working_chips, Some(120));
 
         let mut collector = DataCollector::new_with_client(&miner, &mock_api);

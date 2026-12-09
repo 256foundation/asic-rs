@@ -727,6 +727,54 @@ impl GetHashboards for AvalonQMiner {
         let summary = data
             .get(&DataField::Hashboards)
             .and_then(|v| v.get("summary"));
+        if let Some(rate_stats) = summary {
+            let from_ghs = |value| {
+                HashRate {
+                    value,
+                    unit: HashRateUnit::GigaHash,
+                    algo: self.device_info.algo,
+                }
+                .as_default_unit()
+            };
+
+            if let [board] = hashboards.as_mut_slice() {
+                // A single-board miner's theoretical total belongs entirely to that board.
+                board.expected_hashrate = rate_stats
+                    .get("GHSmm")
+                    .and_then(Value::as_f64)
+                    .filter(|rate| rate.is_finite() && *rate >= 0.0)
+                    .map(from_ghs)
+                    .filter(|rate| rate.value.is_finite());
+            } else if rate_stats.get("Core").and_then(Value::as_str) == Some("A3197S") {
+                for board in &mut hashboards {
+                    let idx = board.position;
+                    let Some((cores, frequencies)) = rate_stats
+                        .get(format!("PLL{idx}"))
+                        .and_then(Value::as_array)
+                        .zip(rate_stats.get(format!("SF{idx}")).and_then(Value::as_array))
+                    else {
+                        continue;
+                    };
+                    if cores.len() != 4 || frequencies.len() != 4 {
+                        continue;
+                    }
+
+                    let core_mhz =
+                        cores
+                            .iter()
+                            .zip(frequencies)
+                            .try_fold(0.0, |sum, (cores, freq)| {
+                                let cores = cores.as_u64()?;
+                                let freq = freq.as_u64()?;
+                                (cores == 0 || freq > 0).then_some(sum + cores as f64 * freq as f64)
+                            });
+                    // The A3197S has eight hashing units per core. Core-MHz × 8 gives MH/s.
+                    board.expected_hashrate = core_mhz
+                        .filter(|total| *total > 0.0)
+                        .map(|total| from_ghs(total * 8.0 / 1000.0));
+                }
+            }
+        }
 
         fn summary_f64(summary: &Value, key: &str, idx: usize) -> Option<f64> {
             let value = summary.get(key)?;
@@ -1206,6 +1254,31 @@ mod tests {
     };
 
     #[test]
+    fn parse_hashboards_derives_expected_hashrate_for_multiple_boards() {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        let data = HashMap::from([(
+            DataField::Hashboards,
+            json!({"summary": {
+                "Core": "A3197S",
+                "GHSmm": 223769.25,
+                "PLL0": [14596, 5189, 4820, 3363],
+                "PLL1": [10247, 3960, 4835, 8926],
+                "SF0": [309, 327, 348, 369],
+                "SF1": [309, 327, 348, 369]
+            }}),
+        )]);
+
+        let boards = miner.parse_hashboards(&data);
+        assert_eq!(boards.len(), 3);
+        for (board, expected) in boards.iter().zip([73.002192, 75.500136]) {
+            let rate = board.expected_hashrate.as_ref().unwrap();
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - expected).abs() < 1e-9);
+        }
+        assert!(boards[2].expected_hashrate.is_none());
+    }
+
+    #[test]
     fn parse_hashboards_missing_hbinfo_entries_do_not_panic() {
         let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
         let summary = json!({
@@ -1273,6 +1346,14 @@ mod tests {
         let hashboards_without_chips = miner.parse_hashboards(&data);
         assert!(hashboards_without_chips[0].chips.is_empty());
         assert!(hashboards_without_chips[0].hashrate.is_some());
+        assert_eq!(
+            hashboards_without_chips[0].expected_hashrate,
+            Some(HashRate {
+                value: 55.03279,
+                unit: HashRateUnit::TeraHash,
+                algo: HashAlgorithm::SHA256,
+            })
+        );
         assert_eq!(hashboards_without_chips[0].working_chips, Some(160));
 
         let mut collector = DataCollector::new_with_client(&miner, &mock_api);
@@ -1348,6 +1429,14 @@ mod tests {
 
         let hashboards = miner.parse_hashboards(&data);
         assert_eq!(hashboards.len(), 1);
+        assert_eq!(
+            hashboards[0].expected_hashrate,
+            Some(HashRate {
+                value: 96.78571,
+                unit: HashRateUnit::TeraHash,
+                algo: HashAlgorithm::SHA256,
+            })
+        );
         assert_eq!(
             hashboards[0].board_temperature,
             Some(Temperature::from_celsius(75.0))
