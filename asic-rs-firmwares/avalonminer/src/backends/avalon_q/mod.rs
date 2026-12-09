@@ -250,13 +250,14 @@ impl SupportsPoolsConfig for AvalonQMiner {
     }
 
     async fn set_pools_config(&self, config: Vec<PoolGroupConfig>) -> anyhow::Result<bool> {
-        let pools: Vec<_> = config.into_iter().flat_map(|group| group.pools).collect();
+        let mut pools = config
+            .into_iter()
+            .flat_map(|group| group.pools)
+            .collect::<Vec<_>>();
         if pools.is_empty() {
             anyhow::bail!("No pools provided");
         }
-        if pools.len() > 3 {
-            anyhow::bail!("Avalon Q supports at most three pools");
-        }
+        pools.truncate(3);
         for pool in &pools {
             let url = pool.url.to_string();
             if url.contains(',') || pool.username.contains(',') || pool.password.contains(',') {
@@ -1195,7 +1196,6 @@ impl SupportsPresets for AvalonQMiner {
 
 #[cfg(test)]
 mod tests {
-    use asic_rs_core::config::pools::PoolConfig;
     use asic_rs_core::test::api::MockAPIClient;
     use asic_rs_makes_avalon::models::AvalonMinerModel;
 
@@ -1450,43 +1450,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn set_pools_rejects_empty_or_more_than_three() -> anyhow::Result<()> {
+    async fn set_pools_rejects_empty() -> anyhow::Result<()> {
         let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
 
         let Err(empty) = miner.set_pools_config(vec![]).await else {
             anyhow::bail!("expected an error for an empty pool config");
         };
         assert!(empty.to_string().contains("pool"));
-
-        let pool = |url: &str| PoolConfig {
-            url: PoolURL::from(url.to_string()),
-            username: "worker".to_string(),
-            password: "x".to_string(),
-        };
-        let Err(too_many) = miner
-            .set_pools_config(vec![
-                PoolGroupConfig {
-                    name: "default".to_string(),
-                    quota: 1,
-                    pools: vec![
-                        pool("stratum+tcp://pool-a.example.com:3333"),
-                        pool("stratum+tcp://pool-b.example.com:3333"),
-                    ],
-                },
-                PoolGroupConfig {
-                    name: "extra".to_string(),
-                    quota: 1,
-                    pools: vec![
-                        pool("stratum+tcp://pool-c.example.com:3333"),
-                        pool("stratum+tcp://pool-d.example.com:3333"),
-                    ],
-                },
-            ])
-            .await
-        else {
-            anyhow::bail!("expected an error for more than three pools");
-        };
-        assert!(too_many.to_string().contains("three"));
 
         Ok(())
     }
