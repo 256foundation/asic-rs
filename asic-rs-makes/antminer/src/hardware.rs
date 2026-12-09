@@ -182,6 +182,10 @@ impl From<AntMinerModel> for MinerHardware {
                 fans: Some(4),
                 boards: Some(vec![Some(110), Some(110), Some(110)]),
             },
+            AntMinerModel::S19XPPlusHydro => Self {
+                fans: None,
+                boards: Some(vec![None; 3]),
+            },
             AntMinerModel::S19a => Self {
                 fans: Some(4),
                 boards: Some(vec![Some(72), Some(72), Some(72)]),
@@ -266,7 +270,11 @@ impl From<AntMinerModel> for MinerHardware {
                 fans: Some(0),
                 boards: Some(vec![Some(84); 3]),
             },
-            AntMinerModel::Unknown(_) => Default::default(),
+            // The model label identifies the algorithm. The expected layout is unverified.
+            AntMinerModel::S19Variant88
+            | AntMinerModel::S19Variant126
+            | AntMinerModel::U3S21EXPH
+            | AntMinerModel::Unknown(_) => Default::default(),
         }
     }
 }
