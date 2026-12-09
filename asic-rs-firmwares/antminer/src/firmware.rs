@@ -264,12 +264,6 @@ impl MinerFirmware for AntMinerStockFirmware {
 impl FirmwareIdentification for AntMinerStockFirmware {
     fn identify_rpc(&self, response: &str) -> bool {
         response.contains("ANTMINER")
-            || serde_json::from_str::<Value>(response).is_ok_and(|data| {
-                // RPC discovery uppercases the response before identification.
-                data.pointer("/VERSION/0/TYPE")
-                    .and_then(Value::as_str)
-                    .is_some_and(|model| model == AntMinerModel::Z15Mining805V1R2.to_string())
-            })
     }
 
     fn identify_web(&self, response: &WebResponse<'_>) -> bool {
@@ -430,20 +424,6 @@ mod tests {
                 "ANTMINER Z15K",
                 json!({"value": 580.25, "unit": "KiloSol", "algo": "Equihash"}),
             ),
-            (
-                "805 Mining Z15 (v1.1r2)",
-                "805 Mining Z15 Firmware v1.1r2",
-                json!({"GHS 5s": "475750.00", "GHS av": 440000.0}),
-                "805 MINING Z15 (V1.1R2)",
-                json!({"value": 475.75, "unit": "KiloSol", "algo": "Equihash"}),
-            ),
-            (
-                "805 Mining Z15 (v1.1r2)",
-                "805 Mining Z15 Firmware v1.1r2",
-                json!({"GHS 5s": "0.00", "GHS av": 440000.0}),
-                "805 MINING Z15 (V1.1R2)",
-                json!({"value": 0.0, "unit": "KiloSol", "algo": "Equihash"}),
-            ),
         ] {
             let identity = json!({"VERSION": [{"Type": label, "CompileTime": build}]});
             assert!(
@@ -479,12 +459,6 @@ mod tests {
         }
 
         Ok(())
-    }
-
-    #[test]
-    fn rpc_discovery_does_not_infer_support_for_other_805_firmware_versions() {
-        let version = r#"{"VERSION":[{"TYPE":"805 MINING Z15 (V1.2)"}]}"#;
-        assert!(!AntMinerStockFirmware::default().identify_rpc(version));
     }
 
     #[tokio::test]

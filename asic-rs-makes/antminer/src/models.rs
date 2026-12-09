@@ -95,10 +95,6 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER Z15 PRO")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15Pro,
-    #[serde(alias = "805 MINING Z15 (V1.1R2)")]
-    #[strum(to_string = "805 MINING Z15 (V1.1R2)")]
-    #[algorithm(HashAlgorithm::Equihash)]
-    Z15Mining805V1R2,
     #[serde(alias = "ANTMINER S17")]
     #[algorithm(HashAlgorithm::SHA256)]
     S17,
@@ -410,6 +406,17 @@ mod tests {
         let unfamiliar = AntMinerModel::from_str("ANTMINER S19 (127)").unwrap();
         assert!(!unfamiliar.is_known());
         assert_eq!(unfamiliar.hash_algorithm(), HashAlgorithm::Unknown);
+    }
+
+    #[test]
+    fn hydro_aliases_expose_the_documented_board_layouts() {
+        for (label, chips_per_board) in
+            [("ANTMINER S19 XP+ HYD.", 180), ("ANTMINER U3S21EXPH", 160)]
+        {
+            let model = AntMinerModel::from_str(label).unwrap();
+            let hardware: asic_rs_core::data::device::MinerHardware = model.into();
+            assert_eq!(hardware.boards, Some(vec![Some(chips_per_board); 3]));
+        }
     }
 
     #[test]

@@ -184,7 +184,7 @@ impl From<AntMinerModel> for MinerHardware {
             },
             AntMinerModel::S19XPPlusHydro => Self {
                 fans: None,
-                boards: Some(vec![None; 3]),
+                boards: Some(vec![Some(180); 3]),
             },
             AntMinerModel::S19a => Self {
                 fans: Some(4),
@@ -258,6 +258,10 @@ impl From<AntMinerModel> for MinerHardware {
                 fans: Some(0),
                 boards: Some(vec![Some(160), Some(160), Some(160)]),
             },
+            AntMinerModel::U3S21EXPH => Self {
+                fans: Some(0),
+                boards: Some(vec![Some(160); 3]),
+            },
             AntMinerModel::S21XPHydro => Self {
                 fans: Some(0),
                 boards: Some(vec![Some(160); 3]),
@@ -275,10 +279,8 @@ impl From<AntMinerModel> for MinerHardware {
             | AntMinerModel::S19Variant88
             | AntMinerModel::S19Variant126
             | AntMinerModel::S19x88Hiveon
-            | AntMinerModel::U3S21EXPH
             | AntMinerModel::S23eU2H
             | AntMinerModel::Z15K
-            | AntMinerModel::Z15Mining805V1R2
             | AntMinerModel::Unknown(_) => Default::default(),
         }
     }

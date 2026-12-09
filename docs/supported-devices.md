@@ -36,7 +36,7 @@ Legend:
 
 ## Exact Supported Models
 
-??? quote "AntMiner (73 models across 27 families)"
+??? quote "AntMiner (72 models across 27 families)"
 
 	??? note "D3 family (1 model)"
 		 - [x] `ANTMINER D3`
@@ -131,8 +131,7 @@ Legend:
 		 - [x] `ANTMINER U3S21EXPH`
 	??? note "Z11 family (1 model)"
 		 - [x] `ANTMINER Z11J`
-	??? note "Z15 family (6 models)"
-		 - [x] `805 MINING Z15 (V1.1R2)`
+	??? note "Z15 family (5 models)"
 		 - [x] `ANTMINER Z15`
 		 - [x] `ANTMINER Z15 PRO`
 		 - [x] `ANTMINER Z15E`

@@ -960,48 +960,35 @@ impl GetHashrate for AntMinerV202307 {
         }
         let summary = summary_value.as_object()?;
 
-        // cgminer names its rate keys `<unit> <window>` — `GHS 5s` on SHA-256
-        // models, `MHS 5s` on Scrypt ones — so the key states its own unit.
-        // Prefer the 5-second window and fall back to the average.
-        let (value, unit, window) = ["5s", "av"].into_iter().find_map(|window| {
-            summary.iter().find_map(|(key, raw)| {
-                let (unit, key_window) = key.split_once(' ')?;
-                if key_window != window {
-                    return None;
-                }
-                Some((
-                    Self::parse_f64_field(raw)?,
-                    HashRateUnit::from_str(unit).ok()?,
-                    window,
-                ))
-            })
-        })?;
+        // The cgminer keys normally encode a unit and a window. Prefer
+        // the 5-second window and fall back to the average.
+        let (value, unit, display_key) = [("5s", "RT HASHRATE"), ("av", "AV HASHRATE")]
+            .into_iter()
+            .find_map(|(window, display_key)| {
+                summary.iter().find_map(|(key, raw)| {
+                    let (unit, key_window) = key.split_once(' ')?;
+                    if key_window != window {
+                        return None;
+                    }
+                    Some((
+                        Self::parse_f64_field(raw)?,
+                        HashRateUnit::from_str(unit).ok()?,
+                        display_key,
+                    ))
+                })
+            })?;
 
         let unit = if self.device_info.algo == HashAlgorithm::Equihash {
             if !value.is_finite() || value < 0.0 {
                 return None;
             }
-            match (&*self.device_info.model, unit) {
-                (model, HashRateUnit::GigaHash) if model == AntMinerModel::Z15K.to_string() => {
-                    // The Z15k uses `GHS` for solutions. Read the displayed
-                    // unit for the same time window before assigning a scale.
-                    let display_key = if window == "5s" {
-                        "RT HASHRATE"
-                    } else {
-                        "AV HASHRATE"
-                    };
-                    equihash_display_unit(summary.get(display_key)?)?
-                }
-                (model, HashRateUnit::GigaHash)
-                    if model == AntMinerModel::Z15Mining805V1R2.to_string() =>
-                {
-                    // The firmware status page divides these raw values by
-                    // 1,000 to show KSol/s.
-                    HashRateUnit::Sol
-                }
-                // Other Equihash firmware may advertise the scale in its
-                // human-readable rate even when the numeric key says `GHS`.
-                _ => equihash_summary_unit(summary_value).unwrap_or(unit),
+            match unit {
+                HashRateUnit::Sol | HashRateUnit::KiloSol => unit,
+                // A reported zero has the same value at any solution scale.
+                _ if value == 0.0 => HashRateUnit::Sol,
+                // These firmware builds can use a hash unit such as GHS for
+                // solutions. Only the display field for this window gives its scale.
+                _ => equihash_display_unit(summary.get(display_key)?)?,
             }
         } else {
             unit
@@ -2101,21 +2088,39 @@ mod tests {
     }
 
     #[test]
-    fn z15k_needs_a_display_unit_for_the_selected_ghs_window() {
-        let miner = AntMinerV202307::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::Z15K);
-        let data = HashMap::from([(
-            DataField::Hashrate,
-            json!({"GHS 5s": 580.25, "GHS av": 610.0, "AV HASHRATE": "610.00 Ksol/s"}),
-        )]);
-        assert!(miner.parse_hashrate(&data).is_none());
-
-        let data = HashMap::from([(
-            DataField::Hashrate,
-            json!({"GHS av": 610.0, "AV HASHRATE": "610.00 Ksol/s"}),
-        )]);
-        let rate = miner.parse_hashrate(&data).unwrap();
-        assert_eq!(rate.unit, HashRateUnit::KiloSol);
-        assert_eq!(rate.value, 610.0);
+    fn equihash_summary_uses_the_unit_for_the_selected_window() {
+        for model in [AntMinerModel::Z15K, AntMinerModel::Z15Pro] {
+            let miner = AntMinerV202307::new(IpAddr::from([127, 0, 0, 1]), model);
+            for (summary, expected) in [
+                (
+                    json!({"GHS 5s": 580.25, "GHS av": 610.0, "AV HASHRATE": "610.00 Ksol/s"}),
+                    None,
+                ),
+                (
+                    json!({"GHS 5s": 580_250.0, "RT HASHRATE": "580250 Sol/s", "AV HASHRATE": "610 Ksol/s"}),
+                    Some(580.25),
+                ),
+                (
+                    json!({"GHS av": 610.0, "AV HASHRATE": "610.00 Ksol/s"}),
+                    Some(610.0),
+                ),
+                (
+                    json!({"GHS av": 610.0, "RT HASHRATE": "610.00 Ksol/s"}),
+                    None,
+                ),
+                (json!({"KSol/s 5s": "580.25"}), Some(580.25)),
+                (json!({"GHS 5s": 0, "GHS av": 610.0}), Some(0.0)),
+                (json!({"GHS 5s": -1, "RT HASHRATE": "610 Ksol/s"}), None),
+            ] {
+                let rate =
+                    miner.parse_hashrate(&HashMap::from([(DataField::Hashrate, summary.clone())]));
+                assert_eq!(
+                    rate.map(|rate| (rate.unit, rate.value)),
+                    expected.map(|value| (HashRateUnit::KiloSol, value)),
+                    "{summary}"
+                );
+            }
+        }
     }
 
     #[tokio::test]
