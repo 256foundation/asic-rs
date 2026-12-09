@@ -436,7 +436,7 @@ impl GetDataLocations for AvalonQMiner {
                     DataExtractor {
                         func: get_by_pointer,
                         key: Some("/STATS/0/MM ID0:Summary/STATS"),
-                        tag: Some("summary"),
+                        tag: Some("lite_summary"),
                     },
                 ),
             ],
@@ -724,9 +724,58 @@ impl GetHashboards for AvalonQMiner {
                 .collect();
 
         let hb_info = data.get(&DataField::Chips).and_then(|v| v.as_object());
-        let summary = data
-            .get(&DataField::Hashboards)
-            .and_then(|v| v.get("summary"));
+        let board_stats = data.get(&DataField::Hashboards);
+        let summary = board_stats.and_then(|v| v.get("summary"));
+        let lite_summary = board_stats.and_then(|v| v.get("lite_summary"));
+
+        // Use the total and every board's weights from one response.
+        let distribution = [summary, lite_summary]
+            .into_iter()
+            .flatten()
+            .find_map(|stats| {
+                let ghs = stats
+                    .get("GHSmm")?
+                    .as_f64()
+                    .filter(|rate| rate.is_finite() && *rate > 0.0)?;
+                let weights = hashboards
+                    .iter()
+                    .map(|board| {
+                        let idx = board.position;
+                        let cores = stats.get(format!("PLL{idx}"))?.as_array()?;
+                        let clocks = stats.get(format!("SF{idx}"))?.as_array()?;
+                        if cores.is_empty() || cores.len() != clocks.len() {
+                            return None;
+                        }
+
+                        cores
+                            .iter()
+                            .zip(clocks)
+                            .try_fold(0.0, |sum, (cores, clock)| {
+                                let cores = cores.as_u64()?;
+                                let clock = clock.as_u64()?;
+                                (cores == 0 || clock > 0)
+                                    .then_some(sum + cores as f64 * clock as f64)
+                            })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let total = weights.iter().sum::<f64>();
+                (total > 0.0).then_some((ghs, weights, total))
+            });
+        if let Some((ghs, weights, total)) = distribution {
+            // The per-core hashing multiplier cancels when allocating the miner's theoretical total.
+            for (board, weight) in hashboards.iter_mut().zip(weights) {
+                board.expected_hashrate = (weight > 0.0)
+                    .then(|| {
+                        HashRate {
+                            value: ghs * (weight / total),
+                            unit: HashRateUnit::GigaHash,
+                            algo: self.device_info.algo,
+                        }
+                        .as_default_unit()
+                    })
+                    .filter(|rate| rate.value.is_finite());
+            }
+        }
 
         fn summary_f64(summary: &Value, key: &str, idx: usize) -> Option<f64> {
             let value = summary.get(key)?;
@@ -740,27 +789,24 @@ impl GetHashboards for AvalonQMiner {
         for board in hashboards.iter_mut() {
             let idx = board.position as usize;
 
-            if let Some(summary) = summary {
-                board.hashrate = summary_f64(summary, "MGHS", idx)
-                    .filter(|value| value.is_finite() && *value >= 0.0)
-                    .map(|r| {
-                        HashRate {
-                            value: r,
-                            unit: HashRateUnit::GigaHash,
-                            algo: self.device_info.algo,
-                        }
-                        .as_default_unit()
-                    });
-
-                board.board_temperature =
-                    summary_f64(summary, "HBITemp", idx).map(Temperature::from_celsius);
-
-                board.inlet_chip_temperature =
-                    summary_f64(summary, "ITemp", idx).map(Temperature::from_celsius);
-
-                board.outlet_chip_temperature =
-                    summary_f64(summary, "HBOTemp", idx).map(Temperature::from_celsius);
-            }
+            let summary_value = |key| {
+                summary
+                    .and_then(|stats| summary_f64(stats, key, idx))
+                    .or_else(|| lite_summary.and_then(|stats| summary_f64(stats, key, idx)))
+            };
+            board.hashrate = summary_value("MGHS")
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|r| {
+                    HashRate {
+                        value: r,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
+            board.board_temperature = summary_value("HBITemp").map(Temperature::from_celsius);
+            board.inlet_chip_temperature = summary_value("ITemp").map(Temperature::from_celsius);
+            board.outlet_chip_temperature = summary_value("HBOTemp").map(Temperature::from_celsius);
 
             board.active = board.hashrate.as_ref().map(|h| h.value > 0.0);
             if hb_info.is_none() {
@@ -1206,6 +1252,31 @@ mod tests {
     };
 
     #[test]
+    fn parse_hashboards_derives_expected_hashrate_for_multiple_boards() {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        let data = HashMap::from([(
+            DataField::Hashboards,
+            json!({"summary": {
+                "GHSmm": 223769.25,
+                "PLL0": [14596, 5189, 4820, 3363],
+                "PLL1": [10247, 3960, 4835, 8926],
+                "SF0": [309, 327, 348, 369],
+                "SF1": [309, 327, 348, 369],
+                "PLL2": [11765, 3086, 3634, 9483],
+                "SF2": [309, 327, 348, 369]
+            }}),
+        )]);
+
+        let boards = miner.parse_hashboards(&data);
+        assert_eq!(boards.len(), 3);
+        for (board, expected) in boards.iter().zip([73.00219004, 75.50013398, 75.26692598]) {
+            let rate = board.expected_hashrate.as_ref().unwrap();
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - expected).abs() < 1e-8);
+        }
+    }
+
+    #[test]
     fn parse_hashboards_missing_hbinfo_entries_do_not_panic() {
         let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
         let summary = json!({
@@ -1273,6 +1344,14 @@ mod tests {
         let hashboards_without_chips = miner.parse_hashboards(&data);
         assert!(hashboards_without_chips[0].chips.is_empty());
         assert!(hashboards_without_chips[0].hashrate.is_some());
+        assert_eq!(
+            hashboards_without_chips[0].expected_hashrate,
+            Some(HashRate {
+                value: 55.03279,
+                unit: HashRateUnit::TeraHash,
+                algo: HashAlgorithm::SHA256,
+            })
+        );
         assert_eq!(hashboards_without_chips[0].working_chips, Some(160));
 
         let mut collector = DataCollector::new_with_client(&miner, &mock_api);
@@ -1348,6 +1427,7 @@ mod tests {
 
         let hashboards = miner.parse_hashboards(&data);
         assert_eq!(hashboards.len(), 1);
+        assert!(hashboards[0].expected_hashrate.is_none());
         assert_eq!(
             hashboards[0].board_temperature,
             Some(Temperature::from_celsius(75.0))
