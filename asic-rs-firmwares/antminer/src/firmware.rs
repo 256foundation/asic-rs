@@ -340,6 +340,63 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stock_hydro_rpc_labels_preserve_five_second_sha256_rate() -> anyhow::Result<()> {
+        for (label, expected_model, build_date, current_ghs) in [
+            (
+                "Antminer S19 XP+ Hyd.",
+                "ANTMINER S19 XP+ HYD.",
+                "Sat Oct 26 19:25:18 CST 2024",
+                301_250.0,
+            ),
+            (
+                "Antminer U3S21EXPH",
+                "ANTMINER U3S21EXPH",
+                "Wed Nov 19 16:00:35 CST 2025",
+                431_250.0,
+            ),
+            (
+                "Antminer S23e U2H",
+                "ANTMINER S23E-U2H",
+                "Mon Sep 21 19:25:05 CST 2026",
+                875_500.0,
+            ),
+            (
+                "ANTMINER S23E-U2H",
+                "ANTMINER S23E-U2H",
+                "Mon Sep 21 19:25:05 CST 2026",
+                0.0,
+            ),
+        ] {
+            // Reduced stock `version` and `summary` responses with synthetic values.
+            let identification = serde_json::json!({"VERSION": [{
+                "Type": label, "CompileTime": build_date
+            }]});
+            let model = parse_rpc_model(&identification)?;
+            let version = parse_rpc_version(&identification).context("stock build date")?;
+            let miner = crate::backends::AntMiner::new([127, 0, 0, 1].into(), model, Some(version));
+            let mock_api = MockAPIClient::new(HashMap::from([(
+                MinerCommand::RPC {
+                    command: "summary",
+                    parameters: None,
+                },
+                serde_json::json!({"SUMMARY": [{"GHS 5s": current_ghs, "GHS av": current_ghs + 10_000.0}]}),
+            )]));
+            let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
+            let report = collector.collect_report(&[DataField::Hashrate]).await;
+            assert_eq!(report.diagnostics.failed_commands, 0, "{label}");
+            let data = miner.parse_data(report.values);
+
+            assert_eq!(data.device_info.model, expected_model);
+            assert_eq!(data.device_info.algo, HashAlgorithm::SHA256);
+            let rate = data.hashrate.context("five-second stock rate")?;
+            assert_eq!(rate.algo, HashAlgorithm::SHA256);
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - current_ghs / 1_000.0).abs() < 1e-9, "{label}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn z15e_2021_build_collects_legacy_telemetry() -> anyhow::Result<()> {
         // Read-only responses from an authorized Z15e. System info retains
         // only model, kernel, and build date; no network or pool identity.
