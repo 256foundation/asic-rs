@@ -340,6 +340,227 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stock_hydro_rpc_labels_preserve_five_second_sha256_rate() -> anyhow::Result<()> {
+        for (label, expected_model, build_date, current_ghs) in [
+            (
+                "Antminer S19 XP+ Hyd.",
+                "ANTMINER S19 XP+ HYD.",
+                "Sat Oct 26 19:25:18 CST 2024",
+                301_250.0,
+            ),
+            (
+                "Antminer U3S21EXPH",
+                "ANTMINER U3S21EXPH",
+                "Wed Nov 19 16:00:35 CST 2025",
+                431_250.0,
+            ),
+            (
+                "Antminer S23e U2H",
+                "ANTMINER S23E-U2H",
+                "Mon Sep 21 19:25:05 CST 2026",
+                875_500.0,
+            ),
+            (
+                "ANTMINER S23E-U2H",
+                "ANTMINER S23E-U2H",
+                "Mon Sep 21 19:25:05 CST 2026",
+                0.0,
+            ),
+        ] {
+            // Reduced stock `version` and `summary` responses with synthetic values.
+            let identification = serde_json::json!({"VERSION": [{
+                "Type": label, "CompileTime": build_date
+            }]});
+            let model = parse_rpc_model(&identification)?;
+            let version = parse_rpc_version(&identification).context("stock build date")?;
+            let miner = crate::backends::AntMiner::new([127, 0, 0, 1].into(), model, Some(version));
+            let mock_api = MockAPIClient::new(HashMap::from([(
+                MinerCommand::RPC {
+                    command: "summary",
+                    parameters: None,
+                },
+                serde_json::json!({"SUMMARY": [{"GHS 5s": current_ghs, "GHS av": current_ghs + 10_000.0}]}),
+            )]));
+            let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
+            let report = collector.collect_report(&[DataField::Hashrate]).await;
+            assert_eq!(report.diagnostics.failed_commands, 0, "{label}");
+            let data = miner.parse_data(report.values);
+
+            assert_eq!(data.device_info.model, expected_model);
+            assert_eq!(data.device_info.algo, HashAlgorithm::SHA256);
+            let rate = data.hashrate.context("five-second stock rate")?;
+            assert_eq!(rate.algo, HashAlgorithm::SHA256);
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - current_ghs / 1_000.0).abs() < 1e-9, "{label}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn stock_rpc_exposes_expected_and_reported_hashboard_counts() -> anyhow::Result<()> {
+        use serde_json::json;
+
+        for (label, build, chips, chain_rate, display_rate, display_unit, expected_rate) in [
+            (
+                "Antminer KS7",
+                "Wed Feb 25 16:01:33 CST 2026",
+                108,
+                13_700.0,
+                "41000.0 GH/s",
+                HashRateUnit::TeraHash,
+                13.7,
+            ),
+            (
+                "Antminer S19x88 Hiveon",
+                "Wed Feb 4 20:37:14 UTC 2026",
+                88,
+                21_000.0,
+                "65000.0 GH/s",
+                HashRateUnit::TeraHash,
+                21.0,
+            ),
+            (
+                "Antminer S19 XP+ Hyd.",
+                "Sat Oct 26 19:25:18 CST 2024",
+                180,
+                100_000.0,
+                "300000.0 GH/s",
+                HashRateUnit::TeraHash,
+                100.0,
+            ),
+            (
+                "Antminer U3S21EXPH",
+                "Wed Nov 19 16:00:35 CST 2025",
+                160,
+                145_000.0,
+                "435000.0 GH/s",
+                HashRateUnit::TeraHash,
+                145.0,
+            ),
+            (
+                "Antminer Z15k",
+                "Wed Sep 16 15:50:03 CST 2026",
+                6,
+                0.000_200_05,
+                "615.39 Ksol/s",
+                HashRateUnit::KiloSol,
+                200.05,
+            ),
+        ] {
+            let identity = json!({"VERSION": [{"Type": label, "CompileTime": build}]});
+            let miner = crate::backends::AntMiner::new(
+                [127, 0, 0, 1].into(),
+                parse_rpc_model(&identity)?,
+                parse_rpc_version(&identity),
+            );
+            // Synthetic values use the numeric chain fields observed on the devices.
+            let mock_api = MockAPIClient::new(HashMap::from([
+                (
+                    MinerCommand::RPC {
+                        command: "stats",
+                        parameters: None,
+                    },
+                    json!({"STATS": [{}, {
+                        "chain_acn1": chips - 1, "chain_rate1": chain_rate,
+                        "chain_acn2": 0, "chain_rate2": 0.0,
+                    }]}),
+                ),
+                (
+                    MinerCommand::RPC {
+                        command: "summary",
+                        parameters: None,
+                    },
+                    json!({"SUMMARY": [{"AV HASHRATE": display_rate}]}),
+                ),
+            ]));
+            let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
+            let data = miner.parse_data(collector.collect(&[DataField::Hashboards]).await);
+            let boards = data.hashboards;
+            assert_eq!(boards.len(), 3, "{label}");
+            assert_eq!(
+                boards
+                    .iter()
+                    .map(|board| board.expected_chips)
+                    .collect::<Vec<_>>(),
+                vec![Some(chips); 3],
+                "{label}"
+            );
+            assert_eq!(boards[0].working_chips, Some(chips - 1));
+            assert_eq!(boards[1].working_chips, Some(0));
+            assert_eq!(boards[2].working_chips, None);
+            let rate = boards[0].hashrate.as_ref().context("first chain rate")?;
+            assert_eq!(rate.unit, display_unit, "{label}");
+            assert!((rate.value - expected_rate).abs() < 1e-9, "{label}");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn antminer_rpc_model_labels_collect_current_rates_in_algorithm_units()
+    -> anyhow::Result<()> {
+        use serde_json::json;
+
+        // Reduced firmware responses with synthetic rate values.
+        for (label, build, summary, expected_model, expected_hashrate) in [
+            (
+                "Antminer KS7",
+                "Wed Feb 25 16:01:33 CST 2026",
+                json!({"GHS 5s": 40250.0, "GHS av": 41000.0, "RT HASHRATE": "40250.00 GH/s"}),
+                "ANTMINER KS7",
+                json!({"value": 40.25, "unit": "TeraHash", "algo": "KHeavyHash"}),
+            ),
+            (
+                "Antminer S19x88 Hiveon",
+                "Wed Feb 4 20:37:14 UTC 2026",
+                json!({"GHS 5s": 65250.0, "GHS av": 64000.0}),
+                "ANTMINER S19X88 HIVEON",
+                json!({"value": 65.25, "unit": "TeraHash", "algo": "SHA256"}),
+            ),
+            (
+                "Antminer Z15k",
+                "Wed Sep 16 15:50:03 CST 2026",
+                json!({"GHS 5s": 580.25, "GHS av": 610.0, "RT HASHRATE": "580.26 Ksol/s", "AV HASHRATE": "610.00 Ksol/s"}),
+                "ANTMINER Z15K",
+                json!({"value": 580.25, "unit": "KiloSol", "algo": "Equihash"}),
+            ),
+        ] {
+            let identity = json!({"VERSION": [{"Type": label, "CompileTime": build}]});
+            assert!(
+                AntMinerStockFirmware::default().identify_rpc(&identity.to_string().to_uppercase())
+            );
+            let miner = crate::backends::AntMiner::new(
+                [127, 0, 0, 1].into(),
+                parse_rpc_model(&identity)?,
+                parse_rpc_version(&identity),
+            );
+            let mock_api = MockAPIClient::new(HashMap::from([(
+                MinerCommand::RPC {
+                    command: "summary",
+                    parameters: None,
+                },
+                json!({"SUMMARY": [summary]}),
+            )]));
+            let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
+            let report = collector.collect_report(&[DataField::Hashrate]).await;
+            assert_eq!(report.diagnostics.failed_commands, 0, "{label}");
+            let data = miner.parse_data(report.values);
+
+            assert_eq!(data.device_info.model, expected_model);
+            assert_eq!(
+                serde_json::to_value(data.device_info.algo)?,
+                expected_hashrate["algo"]
+            );
+            assert_eq!(
+                serde_json::to_value(data.hashrate)?,
+                expected_hashrate,
+                "{label}"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn z15e_2021_build_collects_legacy_telemetry() -> anyhow::Result<()> {
         // Read-only responses from an authorized Z15e. System info retains
         // only model, kernel, and build date; no network or pool identity.

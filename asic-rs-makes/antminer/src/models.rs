@@ -39,6 +39,10 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER KS5 PRO")]
     #[algorithm(HashAlgorithm::KHeavyHash)]
     KS5Pro,
+    #[serde(alias = "ANTMINER KS7")]
+    #[strum(to_string = "ANTMINER KS7")]
+    #[algorithm(HashAlgorithm::KHeavyHash)]
+    KS7,
     #[serde(alias = "ANTMINER L7")]
     #[algorithm(HashAlgorithm::Scrypt)]
     L7,
@@ -84,6 +88,10 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER Z15J")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15j,
+    #[serde(alias = "ANTMINER Z15K")]
+    #[strum(to_string = "ANTMINER Z15K")]
+    #[algorithm(HashAlgorithm::Equihash)]
+    Z15K,
     #[serde(alias = "ANTMINER Z15 PRO")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15Pro,
@@ -111,6 +119,18 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S19")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19,
+    #[serde(alias = "ANTMINER S19 (88)")]
+    #[strum(to_string = "ANTMINER S19 (88)")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19Variant88,
+    #[serde(alias = "ANTMINER S19X88 HIVEON")]
+    #[strum(to_string = "ANTMINER S19X88 HIVEON")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19x88Hiveon,
+    #[serde(alias = "ANTMINER S19 (126)")]
+    #[strum(to_string = "ANTMINER S19 (126)")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19Variant126,
     #[serde(alias = "ANTMINER S19L")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19L,
@@ -141,6 +161,10 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S19 XP")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19XP,
+    #[serde(alias = "ANTMINER S19 XP+ HYD.")]
+    #[strum(to_string = "ANTMINER S19 XP+ HYD.")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19XPPlusHydro,
     #[serde(alias = "ANTMINER S19A")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19a,
@@ -211,12 +235,20 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S21JXPHYDRO")]
     #[algorithm(HashAlgorithm::SHA256)]
     S21jXPHydro,
+    #[serde(alias = "ANTMINER U3S21EXPH")]
+    #[strum(to_string = "ANTMINER U3S21EXPH")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    U3S21EXPH,
     #[serde(alias = "ANTMINER S23 HYD.")]
     #[serde(alias = "ANTMINER S23 HYDRO")]
     #[serde(alias = "ANTMINER S23HYD.")]
     #[serde(alias = "ANTMINER S23HYDRO")]
     #[algorithm(HashAlgorithm::SHA256)]
     S23Hydro,
+    #[serde(alias = "ANTMINER S23E-U2H", alias = "ANTMINER S23E U2H")]
+    #[strum(to_string = "ANTMINER S23E-U2H")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    S23eU2H,
     #[serde(alias = "ANTMINER T21")]
     #[algorithm(HashAlgorithm::SHA256)]
     T21,
@@ -326,6 +358,64 @@ mod tests {
             AntMinerModel::T21,
         ] {
             assert_eq!(model.hash_algorithm(), HashAlgorithm::SHA256, "{model}");
+        }
+    }
+
+    #[test]
+    fn observed_s19_and_hydro_labels_identify_sha256_models() {
+        for (label, expected, display) in [
+            (
+                "ANTMINER S19 (88)",
+                AntMinerModel::S19Variant88,
+                "ANTMINER S19 (88)",
+            ),
+            (
+                "ANTMINER S19 (126)",
+                AntMinerModel::S19Variant126,
+                "ANTMINER S19 (126)",
+            ),
+            (
+                "ANTMINER S19 XP+ HYD.",
+                AntMinerModel::S19XPPlusHydro,
+                "ANTMINER S19 XP+ HYD.",
+            ),
+            (
+                "ANTMINER U3S21EXPH",
+                AntMinerModel::U3S21EXPH,
+                "ANTMINER U3S21EXPH",
+            ),
+            (
+                "ANTMINER S23E-U2H",
+                AntMinerModel::S23eU2H,
+                "ANTMINER S23E-U2H",
+            ),
+            (
+                "ANTMINER S23E U2H",
+                AntMinerModel::S23eU2H,
+                "ANTMINER S23E-U2H",
+            ),
+        ] {
+            let model = AntMinerModel::from_str(label).unwrap();
+
+            assert_eq!(model, expected);
+            assert!(model.is_known());
+            assert_eq!(model.hash_algorithm(), HashAlgorithm::SHA256);
+            assert_eq!(model.to_string(), display);
+        }
+
+        let unfamiliar = AntMinerModel::from_str("ANTMINER S19 (127)").unwrap();
+        assert!(!unfamiliar.is_known());
+        assert_eq!(unfamiliar.hash_algorithm(), HashAlgorithm::Unknown);
+    }
+
+    #[test]
+    fn hydro_aliases_expose_the_documented_board_layouts() {
+        for (label, chips_per_board) in
+            [("ANTMINER S19 XP+ HYD.", 180), ("ANTMINER U3S21EXPH", 160)]
+        {
+            let model = AntMinerModel::from_str(label).unwrap();
+            let hardware: asic_rs_core::data::device::MinerHardware = model.into();
+            assert_eq!(hardware.boards, Some(vec![Some(chips_per_board); 3]));
         }
     }
 

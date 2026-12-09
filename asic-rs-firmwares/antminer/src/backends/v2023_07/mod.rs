@@ -872,7 +872,11 @@ impl GetHashboards for AntMinerV202307 {
         };
 
         let algo = self.device_info.algo;
-        let unit = if algo == HashAlgorithm::Equihash {
+        let unit = if self.device_info.model == AntMinerModel::Z15K.to_string() {
+            // Stock Z15k chain_rate values are in GSol/s. The displayed
+            // per-board average and the miner summary are both in kSol/s.
+            Some(HashRateUnit::GigaHash)
+        } else if algo == HashAlgorithm::Equihash {
             stats_data.get("summary").and_then(equihash_summary_unit)
         } else {
             None
@@ -961,26 +965,36 @@ impl GetHashrate for AntMinerV202307 {
         }
         let summary = summary_value.as_object()?;
 
-        // cgminer names its rate keys `<unit> <window>` — `GHS 5s` on SHA-256
-        // models, `MHS 5s` on Scrypt ones — so the key states its own unit.
-        // Prefer the 5-second window and fall back to the average.
-        let (value, unit) = ["5s", "av"].into_iter().find_map(|window| {
-            summary.iter().find_map(|(key, raw)| {
-                let (unit, key_window) = key.split_once(' ')?;
-                if key_window != window {
-                    return None;
-                }
-                Some((
-                    Self::parse_f64_field(raw)?,
-                    HashRateUnit::from_str(unit).ok()?,
-                ))
-            })
-        })?;
+        // The cgminer keys normally encode a unit and a window. Prefer
+        // the 5-second window and fall back to the average.
+        let (value, unit, display_key) = [("5s", "RT HASHRATE"), ("av", "AV HASHRATE")]
+            .into_iter()
+            .find_map(|(window, display_key)| {
+                summary.iter().find_map(|(key, raw)| {
+                    let (unit, key_window) = key.split_once(' ')?;
+                    if key_window != window {
+                        return None;
+                    }
+                    Some((
+                        Self::parse_f64_field(raw)?,
+                        HashRateUnit::from_str(unit).ok()?,
+                        display_key,
+                    ))
+                })
+            })?;
 
-        // Equihash firmware may label the numeric field `GHS` while its
-        // human-readable rate states the actual Sol/s scale.
         let unit = if self.device_info.algo == HashAlgorithm::Equihash {
-            equihash_summary_unit(summary_value).unwrap_or(unit)
+            if !value.is_finite() || value < 0.0 {
+                return None;
+            }
+            match unit {
+                HashRateUnit::Sol | HashRateUnit::KiloSol => unit,
+                // A reported zero has the same value at any solution scale.
+                _ if value == 0.0 => HashRateUnit::Sol,
+                // These firmware builds can use a hash unit such as GHS for
+                // solutions. Only the display field for this window gives its scale.
+                _ => equihash_display_unit(summary.get(display_key)?)?,
+            }
         } else {
             unit
         };
@@ -2123,6 +2137,79 @@ mod tests {
             HashAlgorithm::Equihash.default_hashrate_unit()
         );
         assert_eq!(expected.value, 846.8);
+    }
+
+    #[test]
+    fn equihash_summary_uses_the_unit_for_the_selected_window() {
+        for model in [AntMinerModel::Z15K, AntMinerModel::Z15Pro] {
+            let miner = AntMinerV202307::new(IpAddr::from([127, 0, 0, 1]), model);
+            for (summary, expected) in [
+                (
+                    json!({"GHS 5s": 580.25, "GHS av": 610.0, "AV HASHRATE": "610.00 Ksol/s"}),
+                    None,
+                ),
+                (
+                    json!({"GHS 5s": 580_250.0, "RT HASHRATE": "580250 Sol/s", "AV HASHRATE": "610 Ksol/s"}),
+                    Some(580.25),
+                ),
+                (
+                    json!({"GHS av": 610.0, "AV HASHRATE": "610.00 Ksol/s"}),
+                    Some(610.0),
+                ),
+                (
+                    json!({"GHS av": 610.0, "RT HASHRATE": "610.00 Ksol/s"}),
+                    None,
+                ),
+                (json!({"KSol/s 5s": "580.25"}), Some(580.25)),
+                (json!({"GHS 5s": 0, "GHS av": 610.0}), Some(0.0)),
+                (json!({"GHS 5s": -1, "RT HASHRATE": "610 Ksol/s"}), None),
+            ] {
+                let rate =
+                    miner.parse_hashrate(&HashMap::from([(DataField::Hashrate, summary.clone())]));
+                assert_eq!(
+                    rate.map(|rate| (rate.unit, rate.value)),
+                    expected.map(|value| (HashRateUnit::KiloSol, value)),
+                    "{summary}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn s23e_u2h_reports_three_hydro_boards_and_skips_the_padded_slot() {
+        let miner = AntMinerV202307::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S23eU2H);
+        // Synthetic readings retain the S23e U2H's STATS field names and types.
+        let results = HashMap::from([(
+            MinerCommand::RPC {
+                command: "stats",
+                parameters: None,
+            },
+            json!({"STATS": [{}, {
+                "rate_unit": "GH",
+                "chain_acn1": 80, "chain_rate1": "286120.50",
+                "chain_acn2": 79, "chain_rate2": "282002.75",
+                "chain_acn3": 80, "chain_rate3": "287005.00",
+                "chain_acn4": 0, "chain_rate4": "",
+            }]}),
+        )]);
+        let mock_api = MockAPIClient::new(results);
+        let mut collector = DataCollector::new_with_client(&miner, &mock_api);
+        let data = collector.collect(&[DataField::Hashboards]).await;
+        let boards = miner.parse_hashboards(&data);
+
+        assert_eq!(boards.len(), 3);
+        for (board, (position, working_chips, ths)) in
+            boards
+                .iter()
+                .zip([(0, 80, 286.1205), (1, 79, 282.00275), (2, 80, 287.005)])
+        {
+            assert_eq!(board.position, position);
+            assert_eq!(board.expected_chips, Some(80));
+            assert_eq!(board.working_chips, Some(working_chips));
+            let rate = board.hashrate.as_ref().expect("reported board rate");
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - ths).abs() < 1e-9);
+        }
     }
 
     #[tokio::test]

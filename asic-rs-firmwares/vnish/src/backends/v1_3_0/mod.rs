@@ -1401,6 +1401,8 @@ mod tests {
 
     use asic_rs_core::data::device::HashAlgorithm;
     use asic_rs_core::test::api::MockAPIClient;
+    use asic_rs_core::traits::make::MinerMake;
+    use asic_rs_makes_antminer::make::AntMinerMake;
     use asic_rs_makes_antminer::models::AntMinerModel;
 
     use super::*;
@@ -1562,6 +1564,74 @@ mod tests {
         let board = miner_data.hashboards[0].hashrate.clone().expect("board 0");
         assert_eq!(board.algo, HashAlgorithm::Scrypt);
         assert_unit(board, HashRateUnit::MegaHash, 5400.0);
+    }
+
+    #[tokio::test]
+    async fn s19_variant_info_labels_identify_sha256_rate_and_hashboard_layout() {
+        for (label, expected_model, version, current_ghs, expected_chips) in [
+            (
+                "Antminer S19 (88)",
+                "ANTMINER S19 (88)",
+                "1.2.7",
+                67_250.0,
+                88,
+            ),
+            (
+                "Antminer S19 (88)",
+                "ANTMINER S19 (88)",
+                "1.3.4",
+                67_750.0,
+                88,
+            ),
+            (
+                "Antminer S19 (126)",
+                "ANTMINER S19 (126)",
+                "1.3.5",
+                58_500.0,
+                126,
+            ),
+        ] {
+            // Reduced `/api/v1/info` and `/api/v1/summary` payloads with synthetic values.
+            let info = json!({"miner": label, "hr_measure": "GH/s", "fw_version": version});
+            let model_label = info["miner"].as_str().expect("model label");
+            let model = AntMinerMake::parse_model(model_label.to_uppercase()).expect("S19 model");
+            let version = info["fw_version"].as_str().expect("firmware version");
+            let version = Version::parse(version).expect("parsed firmware version");
+            let miner = crate::backends::Vnish::new([127, 0, 0, 1].into(), model, Some(version));
+            let mock_api = MockAPIClient::new(HashMap::from([
+                (web("info"), info),
+                (web("chains"), json!([])),
+                (
+                    web("summary"),
+                    json!({"miner": {
+                        "hr_realtime": current_ghs, "hr_average": current_ghs - 5_000.0,
+                        "chains": [
+                            {"id": 1, "hashrate_rt": 21000.0},
+                            {"id": 2, "hashrate_rt": 0.0},
+                            {"id": 3, "hashrate_rt": 22000.0}
+                        ]
+                    }}),
+                ),
+            ]));
+            let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
+            let report = collector
+                .collect_report(&[DataField::Hashrate, DataField::Hashboards])
+                .await;
+            assert_eq!(report.diagnostics.failed_commands, 0, "{label}");
+            let data = miner.parse_data(report.values);
+
+            assert_eq!(data.device_info.model, expected_model);
+            assert_eq!(data.device_info.algo, HashAlgorithm::SHA256);
+            let rate = data.hashrate.expect("realtime VNish rate");
+            assert_eq!(rate.algo, HashAlgorithm::SHA256);
+            assert_unit(rate, HashRateUnit::TeraHash, current_ghs / 1_000.0);
+            assert_eq!(data.hashboards.len(), 3, "{label}");
+            for (position, board) in data.hashboards.into_iter().enumerate() {
+                assert_eq!(usize::from(board.position), position);
+                assert_eq!(board.expected_chips, Some(expected_chips));
+                assert_eq!(board.working_chips, None);
+            }
+        }
     }
 
     /// The SHA-256 path is unchanged: GH/s in, TH/s out, labelled SHA256.
