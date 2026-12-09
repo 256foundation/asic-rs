@@ -15,7 +15,7 @@ The table counts gaps per backend. `N + M` means N gaps and M conditional capabi
 | AntMiner Stock | `AntMinerV202307` | 4 | 6 | 0 | 6 | 1 |
 | Auradine Stock | `AuradineV1` | 2 | 2 | 5 | 4 | 14 |
 | AvalonMiner Stock | `AvalonAMiner` | 6 | 9 | 5 | 10 | 1 |
-| AvalonMiner Stock | `AvalonQMiner` | 4 | 4 | 5 | 10 | 12 |
+| AvalonMiner Stock | `AvalonQMiner` | 4 | 2 | 5 | 7 | 12 |
 | Bitaxe Stock | `Bitaxe200` | 10 | 8 | 1 | 8 | 5 |
 | Bitaxe Stock | `Bitaxe290` | 10 | 9 | 1 | 8 | 4 |
 | Bitaxe Stock | `Bitaxe2140` | 8 | 7 | 1 | 8 | 4 |
@@ -309,9 +309,7 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
 
     **Configuration**
 
-    - `supports_pools_config`
     - `supports_timezone_config`
-    - `supports_tuning_config`
     - `supports_fan_config`
 
     **Firmware**
@@ -328,10 +326,7 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     - `GetHostname`
     - `GetControlBoardVersion`
     - `GetPsus`
-    - `GetTuningCapabilities`
     - `GetMessages`
-    - `GetIsMining`
-    - `GetOperatingState`
     - `GetBestShare`
     - `GetSessionBestShare`
 
