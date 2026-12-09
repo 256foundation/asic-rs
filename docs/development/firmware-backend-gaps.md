@@ -10,9 +10,9 @@ The table counts gaps per backend. `N + M` means N gaps and M conditional capabi
 
 | Firmware family | Rust backend | Controls | Configuration | Firmware | Telemetry | Device limitations |
 | --- | --- | --- | --- | --- | --- | --- |
-| AntMiner Stock | `AntMinerV2018` | 6 | 7 | 3 | 5 | 5 |
-| AntMiner Stock | `AntMinerV2020` | 4 | 6 | 3 | 6 | 1 |
-| AntMiner Stock | `AntMinerV202307` | 4 | 6 | 3 | 6 | 1 |
+| AntMiner Stock | `AntMinerV2018` | 6 | 7 | 0 | 5 | 5 |
+| AntMiner Stock | `AntMinerV2020` | 4 | 6 | 0 | 6 | 1 |
+| AntMiner Stock | `AntMinerV202307` | 4 | 6 | 0 | 6 | 1 |
 | Auradine Stock | `AuradineV1` | 2 | 2 | 5 | 4 | 14 |
 | AvalonMiner Stock | `AvalonAMiner` | 6 | 9 | 5 | 10 | 1 |
 | AvalonMiner Stock | `AvalonQMiner` | 4 | 4 | 5 | 10 | 12 |
@@ -24,25 +24,25 @@ The table counts gaps per backend. `N + M` means N gaps and M conditional capabi
 | Braiins | `BraiinsV2503` | 0 | 4 | 5 | 6 | 8 |
 | Braiins | `BraiinsV2505` | 0 | 4 | 5 | 7 | 7 |
 | Braiins | `BraiinsV2507` | 0 | 5 | 4 | 3 | 8 |
-| Braiins | `BraiinsV2604` | 1 | 5 | 3 | 3 | 4 |
+| Braiins | `BraiinsV2604` | 1 | 5 | 1 | 3 | 4 |
 | Elphapex Stock | `ElphapexV1` | 9 | 8 | 5 | 7 | 1 |
 | ForgeOS Stock | `Forgeaxe110` | 10 | 9 | 5 | 8 | 4 |
 | FutureBit Stock | `ApolloV2` | 2 | 3 | 4 | 6 | 19 |
 | Goldshell Stock | `GoldshellV1` | 11 | 9 | 5 | 17 | 1 |
-| LuxOS | `LuxMinerV1` | 3 | 2 | 4 | 0 | 8 |
+| LuxOS | `LuxMinerV1` | 3 | 2 | 1 | 0 | 8 |
 | Marathon | `MaraV1` | 9 | 8 | 6 | 11 | 0 |
 | Nerdaxe Stock | `NerdAxeV1` | 11 | 9 | 5 | 9 | 3 |
 | Nerdaxe Stock | `NerdAxeV1037` | 11 | 7 | 5 | 9 | 3 |
 | Proto Stock | `ProtoV1` | 4 | 6 | 5 | 8 | 2 |
 | SealMiner Stock | `SealMinerV2025` | 6 | 7 | 5 | 7 | 1 |
-| UMC OS | `PowerPlayV1` | 0 | 1 | 2 + 1 | 2 | 8 |
-| UMC OS | `PowerPlayV1284` | 1 | 1 | 2 + 1 | 2 | 7 |
+| UMC OS | `PowerPlayV1` | 0 | 1 | 1 + 2 | 2 | 8 |
+| UMC OS | `PowerPlayV1284` | 1 | 1 | 1 + 2 | 2 | 7 |
 | VNish | `VnishV120` | 1 | 2 | 5 | 5 | 5 |
 | VNish | `VnishV130` | 1 | 2 | 5 | 5 | 3 |
 | VolcMiner Stock | `VolcMinerV1` | 9 | 8 | 5 | 15 | 1 |
-| WhatsMiner Stock | `WhatsMinerV1` | 10 | 3 + 1 | 5 | 9 | 8 |
-| WhatsMiner Stock | `WhatsMinerV2` | 5 | 1 + 1 | 4 | 7 | 8 |
-| WhatsMiner Stock | `WhatsMinerV3` | 5 | 1 + 1 | 4 | 4 | 10 |
+| WhatsMiner Stock | `WhatsMinerV1` | 10 | 3 + 1 | 3 | 9 | 8 |
+| WhatsMiner Stock | `WhatsMinerV2` | 5 | 1 + 1 | 1 | 7 | 8 |
+| WhatsMiner Stock | `WhatsMinerV3` | 5 | 1 + 1 | 1 | 4 | 10 |
 
 ## Record a device limitation
 
@@ -80,12 +80,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     - `supports_tuning_config`
     - `supports_fan_config`
     - `supports_presets`
-
-    **Firmware**
-
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
 
     **Telemetry**
 
@@ -134,12 +128,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     - `supports_timezone_config`
     - `supports_presets`
 
-    **Firmware**
-
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
-
     **Telemetry**
 
     - `GetPsuFans`
@@ -177,12 +165,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     - `supports_temperature_config`
     - `supports_timezone_config`
     - `supports_presets`
-
-    **Firmware**
-
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
 
     **Telemetry**
 
@@ -835,8 +817,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     **Firmware**
 
     - `supports_prepare_firmware`
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
 
     **Telemetry**
 
@@ -1128,9 +1108,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     **Firmware**
 
     - `supports_prepare_firmware`
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
 
 === "Device limitations"
 
@@ -1444,10 +1421,10 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     **Firmware**
 
     - `supports_prepare_firmware`
-    - `supports_auto_upgrade_firmware`
 
     **Firmware (conditional)**
 
+    - `supports_auto_upgrade_firmware`
     - `supports_restore_stock_os`
 
     **Telemetry**
@@ -1492,10 +1469,10 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     **Firmware**
 
     - `supports_prepare_firmware`
-    - `supports_auto_upgrade_firmware`
 
     **Firmware (conditional)**
 
+    - `supports_auto_upgrade_firmware`
     - `supports_restore_stock_os`
 
     **Telemetry**
@@ -1709,8 +1686,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     - `supports_prepare_firmware`
     - `supports_upgrade_firmware`
     - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
 
     **Telemetry**
 
@@ -1769,9 +1744,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     **Firmware**
 
     - `supports_prepare_firmware`
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
 
     **Telemetry**
 
@@ -1828,9 +1800,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     **Firmware**
 
     - `supports_prepare_firmware`
-    - `supports_auto_upgrade_firmware`
-    - `supports_check_firmware_update_with_client`
-    - `supports_check_firmware_update`
 
     **Telemetry**
 
