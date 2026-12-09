@@ -39,6 +39,8 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER KS5 PRO")]
     #[algorithm(HashAlgorithm::KHeavyHash)]
     KS5Pro,
+    #[algorithm(HashAlgorithm::KHeavyHash)]
+    KS7,
     #[serde(alias = "ANTMINER L7")]
     #[algorithm(HashAlgorithm::Scrypt)]
     L7,
@@ -84,6 +86,8 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER Z15J")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15j,
+    #[algorithm(HashAlgorithm::Equihash)]
+    Z15k,
     #[serde(alias = "ANTMINER Z15 PRO")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15Pro,
@@ -111,6 +115,10 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S19")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19,
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19_88,
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19_126,
     #[serde(alias = "ANTMINER S19L")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19L,
@@ -158,6 +166,8 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S19 PRO+ HYDRO")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19ProPlusHydro,
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19XPPlusHydro,
     #[serde(alias = "ANTMINER S19K PRO")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19KPro,
@@ -199,6 +209,8 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S21E XP HYDRO")]
     #[algorithm(HashAlgorithm::SHA256)]
     S21eXPHydro,
+    #[algorithm(HashAlgorithm::SHA256)]
+    U3S21EXPH,
     #[serde(alias = "ANTMINER S21 XP HYD.")]
     #[serde(alias = "ANTMINER S21 XP HYDRO")]
     #[serde(alias = "ANTMINER S21XPHYD.")]
@@ -217,6 +229,8 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER S23HYDRO")]
     #[algorithm(HashAlgorithm::SHA256)]
     S23Hydro,
+    #[algorithm(HashAlgorithm::SHA256)]
+    S23eU2H,
     #[serde(alias = "ANTMINER T21")]
     #[algorithm(HashAlgorithm::SHA256)]
     T21,
@@ -246,6 +260,7 @@ impl MinerModel for AntMinerModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use asic_rs_core::traits::model::MinerModelAlgorithm;
     use std::str::FromStr;
 

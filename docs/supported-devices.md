@@ -36,7 +36,7 @@ Legend:
 
 ## Exact Supported Models
 
-??? quote "AntMiner (64 models across 25 families)"
+??? quote "AntMiner (71 models across 27 families)"
 
 	??? note "D3 family (1 model)"
 		 - [x] `ANTMINER D3`
@@ -59,6 +59,8 @@ Legend:
 	??? note "KS5 family (2 models)"
 		 - [x] `ANTMINER KS5`
 		 - [x] `ANTMINER KS5 PRO`
+	??? note "KS7 family (1 model)"
+		 - [x] `KS7`
 	??? note "L3 family (2 models)"
 		 - [x] `ANTMINER L3+`
 		 - [x] `ANTMINER L3++`
@@ -77,7 +79,7 @@ Legend:
 		 - [x] `ANTMINER S17 PRO`
 		 - [x] `ANTMINER S17+`
 		 - [x] `ANTMINER S17E`
-	??? note "S19 family (18 models)"
+	??? note "S19 family (21 models)"
 		 - [x] `ANTMINER S19`
 		 - [x] `ANTMINER S19 HYDRO`
 		 - [x] `ANTMINER S19 PRO`
@@ -96,6 +98,9 @@ Legend:
 		 - [x] `ANTMINER S19K PRO`
 		 - [x] `ANTMINER S19L`
 		 - [x] `ANTMINER S19PRO+`
+		 - [x] `S19_88`
+		 - [x] `S19_126`
+		 - [x] `S19XPPlusHydro`
 	??? note "S21 family (11 models)"
 		 - [x] `ANTMINER S21` (also: `ANTMINER BHB68601`, `ANTMINER BHB68606`)
 		 - [x] `ANTMINER S21 HYD.` (also: `ANTMINER S21 HYDRO`)
@@ -108,8 +113,9 @@ Legend:
 		 - [x] `ANTMINER S21++`
 		 - [x] `ANTMINER S21E XP HYD.` (also: `ANTMINER S21E XP HYDRO`)
 		 - [x] `ANTMINER S21J XP HYD.` (also: `ANTMINER S21J XP HYDRO`, `ANTMINER S21JXPHYD.`, `ANTMINER S21JXPHYDRO`)
-	??? note "S23 family (1 model)"
+	??? note "S23 family (2 models)"
 		 - [x] `ANTMINER S23 HYD.` (also: `ANTMINER S23 HYDRO`, `ANTMINER S23HYD.`, `ANTMINER S23HYDRO`)
+		 - [x] `S23eU2H`
 	??? note "T9 family (1 model)"
 		 - [x] `ANTMINER T9`
 	??? note "T17 family (3 models)"
@@ -120,13 +126,16 @@ Legend:
 		 - [x] `ANTMINER T19`
 	??? note "T21 family (1 model)"
 		 - [x] `ANTMINER T21`
+	??? note "U3 family (1 model)"
+		 - [x] `U3S21EXPH`
 	??? note "Z11 family (1 model)"
 		 - [x] `ANTMINER Z11J`
-	??? note "Z15 family (4 models)"
+	??? note "Z15 family (5 models)"
 		 - [x] `ANTMINER Z15`
 		 - [x] `ANTMINER Z15 PRO`
 		 - [x] `ANTMINER Z15E`
 		 - [x] `ANTMINER Z15J`
+		 - [x] `Z15k`
 ??? quote "Auradine (5 models across 5 families)"
 
 	??? note "AH3880 family (1 model)"
