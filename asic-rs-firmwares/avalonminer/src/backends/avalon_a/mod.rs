@@ -622,24 +622,7 @@ impl GetHashboards for AvalonAMiner {
         };
         let summary = stats.get("summary");
         let rate_stats = summary.unwrap_or(stats);
-        let from_ghs = |value| {
-            HashRate {
-                value,
-                unit: HashRateUnit::GigaHash,
-                algo: self.device_info.algo,
-            }
-            .as_default_unit()
-        };
-
-        if let [board] = hashboards.as_mut_slice() {
-            // A single-board miner's theoretical total belongs entirely to that board.
-            board.expected_hashrate = rate_stats
-                .get("GHSmm")
-                .and_then(Value::as_f64)
-                .filter(|rate| rate.is_finite() && *rate >= 0.0)
-                .map(from_ghs)
-                .filter(|rate| rate.value.is_finite());
-        } else if rate_stats.get("Core").and_then(Value::as_str) == Some("A3197S") {
+        if rate_stats.get("Core").and_then(Value::as_str) == Some("A3197S") {
             for board in &mut hashboards {
                 let idx = board.position;
                 let Some((cores, frequencies)) = rate_stats
@@ -662,9 +645,14 @@ impl GetHashboards for AvalonAMiner {
                         (cores == 0 || freq > 0).then_some(sum + cores as f64 * freq as f64)
                     });
                 // The A3197S has eight hashing units per core. Core-MHz × 8 gives MH/s.
-                board.expected_hashrate = core_mhz
-                    .filter(|total| *total > 0.0)
-                    .map(|total| from_ghs(total * 8.0 / 1000.0));
+                board.expected_hashrate = core_mhz.filter(|total| *total > 0.0).map(|total| {
+                    HashRate {
+                        value: total * 8.0,
+                        unit: HashRateUnit::MegaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
             }
         }
 

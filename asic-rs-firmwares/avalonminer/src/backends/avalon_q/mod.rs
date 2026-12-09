@@ -436,7 +436,7 @@ impl GetDataLocations for AvalonQMiner {
                     DataExtractor {
                         func: get_by_pointer,
                         key: Some("/STATS/0/MM ID0:Summary/STATS"),
-                        tag: Some("summary"),
+                        tag: Some("lite_summary"),
                     },
                 ),
             ],
@@ -724,57 +724,9 @@ impl GetHashboards for AvalonQMiner {
                 .collect();
 
         let hb_info = data.get(&DataField::Chips).and_then(|v| v.as_object());
-        let summary = data
-            .get(&DataField::Hashboards)
-            .and_then(|v| v.get("summary"));
-        if let Some(rate_stats) = summary {
-            let from_ghs = |value| {
-                HashRate {
-                    value,
-                    unit: HashRateUnit::GigaHash,
-                    algo: self.device_info.algo,
-                }
-                .as_default_unit()
-            };
-
-            if let [board] = hashboards.as_mut_slice() {
-                // A single-board miner's theoretical total belongs entirely to that board.
-                board.expected_hashrate = rate_stats
-                    .get("GHSmm")
-                    .and_then(Value::as_f64)
-                    .filter(|rate| rate.is_finite() && *rate >= 0.0)
-                    .map(from_ghs)
-                    .filter(|rate| rate.value.is_finite());
-            } else if rate_stats.get("Core").and_then(Value::as_str) == Some("A3197S") {
-                for board in &mut hashboards {
-                    let idx = board.position;
-                    let Some((cores, frequencies)) = rate_stats
-                        .get(format!("PLL{idx}"))
-                        .and_then(Value::as_array)
-                        .zip(rate_stats.get(format!("SF{idx}")).and_then(Value::as_array))
-                    else {
-                        continue;
-                    };
-                    if cores.len() != 4 || frequencies.len() != 4 {
-                        continue;
-                    }
-
-                    let core_mhz =
-                        cores
-                            .iter()
-                            .zip(frequencies)
-                            .try_fold(0.0, |sum, (cores, freq)| {
-                                let cores = cores.as_u64()?;
-                                let freq = freq.as_u64()?;
-                                (cores == 0 || freq > 0).then_some(sum + cores as f64 * freq as f64)
-                            });
-                    // The A3197S has eight hashing units per core. Core-MHz × 8 gives MH/s.
-                    board.expected_hashrate = core_mhz
-                        .filter(|total| *total > 0.0)
-                        .map(|total| from_ghs(total * 8.0 / 1000.0));
-                }
-            }
-        }
+        let board_stats = data.get(&DataField::Hashboards);
+        let summary = board_stats.and_then(|v| v.get("summary"));
+        let lite_summary = board_stats.and_then(|v| v.get("lite_summary"));
 
         fn summary_f64(summary: &Value, key: &str, idx: usize) -> Option<f64> {
             let value = summary.get(key)?;
@@ -788,27 +740,60 @@ impl GetHashboards for AvalonQMiner {
         for board in hashboards.iter_mut() {
             let idx = board.position as usize;
 
-            if let Some(summary) = summary {
-                board.hashrate = summary_f64(summary, "MGHS", idx)
-                    .filter(|value| value.is_finite() && *value >= 0.0)
-                    .map(|r| {
-                        HashRate {
-                            value: r,
-                            unit: HashRateUnit::GigaHash,
-                            algo: self.device_info.algo,
+            // Pair the clock and core counts from the same response.
+            board.expected_hashrate =
+                [summary, lite_summary]
+                    .into_iter()
+                    .flatten()
+                    .find_map(|stats| {
+                        if stats.get("Core").and_then(Value::as_str) != Some("A3197S") {
+                            return None;
                         }
-                        .as_default_unit()
+                        let cores = stats.get(format!("PLL{idx}"))?.as_array()?;
+                        let frequencies = stats.get(format!("SF{idx}"))?.as_array()?;
+                        if cores.len() != 4 || frequencies.len() != 4 {
+                            return None;
+                        }
+
+                        let core_mhz =
+                            cores
+                                .iter()
+                                .zip(frequencies)
+                                .try_fold(0.0, |sum, (cores, freq)| {
+                                    let cores = cores.as_u64()?;
+                                    let freq = freq.as_u64()?;
+                                    (cores == 0 || freq > 0)
+                                        .then_some(sum + cores as f64 * freq as f64)
+                                })?;
+                        // The A3197S has eight hashing units per core. Core-MHz × 8 gives MH/s.
+                        (core_mhz > 0.0).then(|| {
+                            HashRate {
+                                value: core_mhz * 8.0,
+                                unit: HashRateUnit::MegaHash,
+                                algo: self.device_info.algo,
+                            }
+                            .as_default_unit()
+                        })
                     });
 
-                board.board_temperature =
-                    summary_f64(summary, "HBITemp", idx).map(Temperature::from_celsius);
-
-                board.inlet_chip_temperature =
-                    summary_f64(summary, "ITemp", idx).map(Temperature::from_celsius);
-
-                board.outlet_chip_temperature =
-                    summary_f64(summary, "HBOTemp", idx).map(Temperature::from_celsius);
-            }
+            let summary_value = |key| {
+                summary
+                    .and_then(|stats| summary_f64(stats, key, idx))
+                    .or_else(|| lite_summary.and_then(|stats| summary_f64(stats, key, idx)))
+            };
+            board.hashrate = summary_value("MGHS")
+                .filter(|value| value.is_finite() && *value >= 0.0)
+                .map(|r| {
+                    HashRate {
+                        value: r,
+                        unit: HashRateUnit::GigaHash,
+                        algo: self.device_info.algo,
+                    }
+                    .as_default_unit()
+                });
+            board.board_temperature = summary_value("HBITemp").map(Temperature::from_celsius);
+            board.inlet_chip_temperature = summary_value("ITemp").map(Temperature::from_celsius);
+            board.outlet_chip_temperature = summary_value("HBOTemp").map(Temperature::from_celsius);
 
             board.active = board.hashrate.as_ref().map(|h| h.value > 0.0);
             if hb_info.is_none() {
@@ -1349,7 +1334,7 @@ mod tests {
         assert_eq!(
             hashboards_without_chips[0].expected_hashrate,
             Some(HashRate {
-                value: 55.03279,
+                value: 54.830592,
                 unit: HashRateUnit::TeraHash,
                 algo: HashAlgorithm::SHA256,
             })
@@ -1429,14 +1414,7 @@ mod tests {
 
         let hashboards = miner.parse_hashboards(&data);
         assert_eq!(hashboards.len(), 1);
-        assert_eq!(
-            hashboards[0].expected_hashrate,
-            Some(HashRate {
-                value: 96.78571,
-                unit: HashRateUnit::TeraHash,
-                algo: HashAlgorithm::SHA256,
-            })
-        );
+        assert!(hashboards[0].expected_hashrate.is_none());
         assert_eq!(
             hashboards[0].board_temperature,
             Some(Temperature::from_celsius(75.0))
