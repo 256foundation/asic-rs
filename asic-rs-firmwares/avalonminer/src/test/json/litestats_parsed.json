@@ -17,6 +17,7 @@
           "HBITemp": 75,
           "HBOTemp": 77,
           "MPO": 1600,
+          "WORKMODE": 2,
           "Fan1": 2671,
           "Fan2": 2665,
           "Fan3": 2661,

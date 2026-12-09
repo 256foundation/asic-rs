@@ -1,0 +1,12 @@
+{
+  "STATUS": [
+    {
+      "Code": 133,
+      "Description": "cgminer 4.11.1",
+      "Msg": "Pool set info:\npool 0 success set to stratum+tcp://10.100.106.101:4444\nworker is  avalonaging\nworkerpassword is 123\nPlease reboot miner to make config work.\n",
+      "STATUS": "S",
+      "When": 1753682452
+    }
+  ],
+  "id": 1
+}
