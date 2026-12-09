@@ -46,6 +46,10 @@ impl From<AntMinerModel> for MinerHardware {
                 fans: Some(4),
                 boards: Some(vec![Some(92), Some(92), Some(92)]),
             },
+            AntMinerModel::KS7 => Self {
+                fans: None,
+                boards: Some(vec![Some(108); 3]),
+            },
             AntMinerModel::L7 => Self {
                 fans: Some(4),
                 boards: Some(vec![Some(120), Some(120), Some(120)]),
@@ -106,6 +110,10 @@ impl From<AntMinerModel> for MinerHardware {
                 fans: Some(2),
                 boards: Some(vec![Some(3), Some(3), Some(3)]),
             },
+            AntMinerModel::Z15K => Self {
+                fans: None,
+                boards: Some(vec![Some(6); 3]),
+            },
             AntMinerModel::Z15Pro => Self {
                 fans: Some(2),
                 boards: Some(vec![Some(6), Some(6), Some(6)]),
@@ -141,6 +149,14 @@ impl From<AntMinerModel> for MinerHardware {
             AntMinerModel::S19 => Self {
                 fans: Some(4),
                 boards: Some(vec![Some(76), Some(76), Some(76)]),
+            },
+            AntMinerModel::S19Variant88 | AntMinerModel::S19x88Hiveon => Self {
+                fans: None,
+                boards: Some(vec![Some(88); 3]),
+            },
+            AntMinerModel::S19Variant126 => Self {
+                fans: None,
+                boards: Some(vec![Some(126); 3]),
             },
             AntMinerModel::S19L => Self {
                 fans: Some(4),
@@ -275,13 +291,7 @@ impl From<AntMinerModel> for MinerHardware {
                 boards: Some(vec![Some(84); 3]),
             },
             // The model label identifies the algorithm. The expected layout is unverified.
-            AntMinerModel::KS7
-            | AntMinerModel::S19Variant88
-            | AntMinerModel::S19Variant126
-            | AntMinerModel::S19x88Hiveon
-            | AntMinerModel::S23eU2H
-            | AntMinerModel::Z15K
-            | AntMinerModel::Unknown(_) => Default::default(),
+            AntMinerModel::S23eU2H | AntMinerModel::Unknown(_) => Default::default(),
         }
     }
 }

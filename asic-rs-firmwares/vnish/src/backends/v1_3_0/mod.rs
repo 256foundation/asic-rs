@@ -1552,15 +1552,28 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn s19_variant_info_labels_identify_sha256_realtime_rate() {
-        for (label, expected_model, version, current_ghs) in [
-            ("Antminer S19 (88)", "ANTMINER S19 (88)", "1.2.7", 67_250.0),
-            ("Antminer S19 (88)", "ANTMINER S19 (88)", "1.3.4", 67_750.0),
+    async fn s19_variant_info_labels_identify_sha256_rate_and_hashboard_layout() {
+        for (label, expected_model, version, current_ghs, expected_chips) in [
+            (
+                "Antminer S19 (88)",
+                "ANTMINER S19 (88)",
+                "1.2.7",
+                67_250.0,
+                88,
+            ),
+            (
+                "Antminer S19 (88)",
+                "ANTMINER S19 (88)",
+                "1.3.4",
+                67_750.0,
+                88,
+            ),
             (
                 "Antminer S19 (126)",
                 "ANTMINER S19 (126)",
                 "1.3.5",
                 58_500.0,
+                126,
             ),
         ] {
             // Reduced `/api/v1/info` and `/api/v1/summary` payloads with synthetic values.
@@ -1572,15 +1585,23 @@ mod tests {
             let miner = crate::backends::Vnish::new([127, 0, 0, 1].into(), model, Some(version));
             let mock_api = MockAPIClient::new(HashMap::from([
                 (web("info"), info),
+                (web("chains"), json!([])),
                 (
                     web("summary"),
                     json!({"miner": {
-                        "hr_realtime": current_ghs, "hr_average": current_ghs - 5_000.0
+                        "hr_realtime": current_ghs, "hr_average": current_ghs - 5_000.0,
+                        "chains": [
+                            {"id": 1, "hashrate_rt": 21000.0},
+                            {"id": 2, "hashrate_rt": 0.0},
+                            {"id": 3, "hashrate_rt": 22000.0}
+                        ]
                     }}),
                 ),
             ]));
             let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
-            let report = collector.collect_report(&[DataField::Hashrate]).await;
+            let report = collector
+                .collect_report(&[DataField::Hashrate, DataField::Hashboards])
+                .await;
             assert_eq!(report.diagnostics.failed_commands, 0, "{label}");
             let data = miner.parse_data(report.values);
 
@@ -1589,6 +1610,12 @@ mod tests {
             let rate = data.hashrate.expect("realtime VNish rate");
             assert_eq!(rate.algo, HashAlgorithm::SHA256);
             assert_unit(rate, HashRateUnit::TeraHash, current_ghs / 1_000.0);
+            assert_eq!(data.hashboards.len(), 3, "{label}");
+            for (position, board) in data.hashboards.into_iter().enumerate() {
+                assert_eq!(usize::from(board.position), position);
+                assert_eq!(board.expected_chips, Some(expected_chips));
+                assert_eq!(board.working_chips, None);
+            }
         }
     }
 

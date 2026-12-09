@@ -872,7 +872,11 @@ impl GetHashboards for AntMinerV202307 {
         };
 
         let algo = self.device_info.algo;
-        let unit = if algo == HashAlgorithm::Equihash {
+        let unit = if self.device_info.model == AntMinerModel::Z15K.to_string() {
+            // Stock Z15k chain_rate values are in GSol/s. The displayed
+            // per-board average and the miner summary are both in kSol/s.
+            Some(HashRateUnit::GigaHash)
+        } else if algo == HashAlgorithm::Equihash {
             stats_data.get("summary").and_then(equihash_summary_unit)
         } else {
             None
