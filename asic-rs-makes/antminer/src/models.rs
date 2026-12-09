@@ -39,6 +39,10 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER KS5 PRO")]
     #[algorithm(HashAlgorithm::KHeavyHash)]
     KS5Pro,
+    #[serde(alias = "ANTMINER KS7")]
+    #[strum(to_string = "ANTMINER KS7")]
+    #[algorithm(HashAlgorithm::KHeavyHash)]
+    KS7,
     #[serde(alias = "ANTMINER L7")]
     #[algorithm(HashAlgorithm::Scrypt)]
     L7,
@@ -84,9 +88,17 @@ pub enum AntMinerModel {
     #[serde(alias = "ANTMINER Z15J")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15j,
+    #[serde(alias = "ANTMINER Z15K")]
+    #[strum(to_string = "ANTMINER Z15K")]
+    #[algorithm(HashAlgorithm::Equihash)]
+    Z15K,
     #[serde(alias = "ANTMINER Z15 PRO")]
     #[algorithm(HashAlgorithm::Equihash)]
     Z15Pro,
+    #[serde(alias = "805 MINING Z15 (V1.1R2)")]
+    #[strum(to_string = "805 MINING Z15 (V1.1R2)")]
+    #[algorithm(HashAlgorithm::Equihash)]
+    Z15Mining805V1R2,
     #[serde(alias = "ANTMINER S17")]
     #[algorithm(HashAlgorithm::SHA256)]
     S17,
@@ -115,6 +127,10 @@ pub enum AntMinerModel {
     #[strum(to_string = "ANTMINER S19 (88)")]
     #[algorithm(HashAlgorithm::SHA256)]
     S19Variant88,
+    #[serde(alias = "ANTMINER S19X88 HIVEON")]
+    #[strum(to_string = "ANTMINER S19X88 HIVEON")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    S19x88Hiveon,
     #[serde(alias = "ANTMINER S19 (126)")]
     #[strum(to_string = "ANTMINER S19 (126)")]
     #[algorithm(HashAlgorithm::SHA256)]

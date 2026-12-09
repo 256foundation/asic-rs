@@ -264,6 +264,12 @@ impl MinerFirmware for AntMinerStockFirmware {
 impl FirmwareIdentification for AntMinerStockFirmware {
     fn identify_rpc(&self, response: &str) -> bool {
         response.contains("ANTMINER")
+            || serde_json::from_str::<Value>(response).is_ok_and(|data| {
+                // RPC discovery uppercases the response before identification.
+                data.pointer("/VERSION/0/TYPE")
+                    .and_then(Value::as_str)
+                    .is_some_and(|model| model == AntMinerModel::Z15Mining805V1R2.to_string())
+            })
     }
 
     fn identify_web(&self, response: &WebResponse<'_>) -> bool {
@@ -394,6 +400,91 @@ mod tests {
             assert!((rate.value - current_ghs / 1_000.0).abs() < 1e-9, "{label}");
         }
         Ok(())
+    }
+
+    #[tokio::test]
+    async fn antminer_rpc_model_labels_collect_current_rates_in_algorithm_units()
+    -> anyhow::Result<()> {
+        use serde_json::json;
+
+        // Reduced firmware responses with synthetic rate values.
+        for (label, build, summary, expected_model, expected_hashrate) in [
+            (
+                "Antminer KS7",
+                "Wed Feb 25 16:01:33 CST 2026",
+                json!({"GHS 5s": 40250.0, "GHS av": 41000.0, "RT HASHRATE": "40250.00 GH/s"}),
+                "ANTMINER KS7",
+                json!({"value": 40.25, "unit": "TeraHash", "algo": "KHeavyHash"}),
+            ),
+            (
+                "Antminer S19x88 Hiveon",
+                "Wed Feb 4 20:37:14 UTC 2026",
+                json!({"GHS 5s": 65250.0, "GHS av": 64000.0}),
+                "ANTMINER S19X88 HIVEON",
+                json!({"value": 65.25, "unit": "TeraHash", "algo": "SHA256"}),
+            ),
+            (
+                "Antminer Z15k",
+                "Wed Sep 16 15:50:03 CST 2026",
+                json!({"GHS 5s": 580.25, "GHS av": 610.0, "RT HASHRATE": "580.26 Ksol/s", "AV HASHRATE": "610.00 Ksol/s"}),
+                "ANTMINER Z15K",
+                json!({"value": 580.25, "unit": "KiloSol", "algo": "Equihash"}),
+            ),
+            (
+                "805 Mining Z15 (v1.1r2)",
+                "805 Mining Z15 Firmware v1.1r2",
+                json!({"GHS 5s": "475750.00", "GHS av": 440000.0}),
+                "805 MINING Z15 (V1.1R2)",
+                json!({"value": 475.75, "unit": "KiloSol", "algo": "Equihash"}),
+            ),
+            (
+                "805 Mining Z15 (v1.1r2)",
+                "805 Mining Z15 Firmware v1.1r2",
+                json!({"GHS 5s": "0.00", "GHS av": 440000.0}),
+                "805 MINING Z15 (V1.1R2)",
+                json!({"value": 0.0, "unit": "KiloSol", "algo": "Equihash"}),
+            ),
+        ] {
+            let identity = json!({"VERSION": [{"Type": label, "CompileTime": build}]});
+            assert!(
+                AntMinerStockFirmware::default().identify_rpc(&identity.to_string().to_uppercase())
+            );
+            let miner = crate::backends::AntMiner::new(
+                [127, 0, 0, 1].into(),
+                parse_rpc_model(&identity)?,
+                parse_rpc_version(&identity),
+            );
+            let mock_api = MockAPIClient::new(HashMap::from([(
+                MinerCommand::RPC {
+                    command: "summary",
+                    parameters: None,
+                },
+                json!({"SUMMARY": [summary]}),
+            )]));
+            let mut collector = DataCollector::new_with_client(miner.as_ref(), &mock_api);
+            let report = collector.collect_report(&[DataField::Hashrate]).await;
+            assert_eq!(report.diagnostics.failed_commands, 0, "{label}");
+            let data = miner.parse_data(report.values);
+
+            assert_eq!(data.device_info.model, expected_model);
+            assert_eq!(
+                serde_json::to_value(data.device_info.algo)?,
+                expected_hashrate["algo"]
+            );
+            assert_eq!(
+                serde_json::to_value(data.hashrate)?,
+                expected_hashrate,
+                "{label}"
+            );
+        }
+
+        Ok(())
+    }
+
+    #[test]
+    fn rpc_discovery_does_not_infer_support_for_other_805_firmware_versions() {
+        let version = r#"{"VERSION":[{"TYPE":"805 MINING Z15 (V1.2)"}]}"#;
+        assert!(!AntMinerStockFirmware::default().identify_rpc(version));
     }
 
     #[tokio::test]

@@ -405,7 +405,7 @@ def support_matrix_markdown(rows: tuple[FirmwareSupportRow, ...]) -> str:
 
 
 def model_family_name(model: ModelEntry) -> str:
-    text = model.names[0].replace("_", " ").upper()
+    text = model.names[0].replace("_", " ").upper().removeprefix("805 MINING ")
     tokens = re.findall(r"[A-Z]*\d[A-Z0-9+.-]*|[A-Z]+", text)
     digit_index = next(
         (idx for idx, token in enumerate(tokens) if any(ch.isdigit() for ch in token)),

@@ -271,10 +271,14 @@ impl From<AntMinerModel> for MinerHardware {
                 boards: Some(vec![Some(84); 3]),
             },
             // The model label identifies the algorithm. The expected layout is unverified.
-            AntMinerModel::S19Variant88
+            AntMinerModel::KS7
+            | AntMinerModel::S19Variant88
             | AntMinerModel::S19Variant126
+            | AntMinerModel::S19x88Hiveon
             | AntMinerModel::U3S21EXPH
             | AntMinerModel::S23eU2H
+            | AntMinerModel::Z15K
+            | AntMinerModel::Z15Mining805V1R2
             | AntMinerModel::Unknown(_) => Default::default(),
         }
     }

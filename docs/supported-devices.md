@@ -36,7 +36,7 @@ Legend:
 
 ## Exact Supported Models
 
-??? quote "AntMiner (69 models across 26 families)"
+??? quote "AntMiner (73 models across 27 families)"
 
 	??? note "D3 family (1 model)"
 		 - [x] `ANTMINER D3`
@@ -59,6 +59,8 @@ Legend:
 	??? note "KS5 family (2 models)"
 		 - [x] `ANTMINER KS5`
 		 - [x] `ANTMINER KS5 PRO`
+	??? note "KS7 family (1 model)"
+		 - [x] `ANTMINER KS7`
 	??? note "L3 family (2 models)"
 		 - [x] `ANTMINER L3+`
 		 - [x] `ANTMINER L3++`
@@ -77,7 +79,7 @@ Legend:
 		 - [x] `ANTMINER S17 PRO`
 		 - [x] `ANTMINER S17+`
 		 - [x] `ANTMINER S17E`
-	??? note "S19 family (21 models)"
+	??? note "S19 family (22 models)"
 		 - [x] `ANTMINER S19`
 		 - [x] `ANTMINER S19 (88)`
 		 - [x] `ANTMINER S19 (126)`
@@ -99,6 +101,7 @@ Legend:
 		 - [x] `ANTMINER S19K PRO`
 		 - [x] `ANTMINER S19L`
 		 - [x] `ANTMINER S19PRO+`
+		 - [x] `ANTMINER S19X88 HIVEON`
 	??? note "S21 family (11 models)"
 		 - [x] `ANTMINER S21` (also: `ANTMINER BHB68601`, `ANTMINER BHB68606`)
 		 - [x] `ANTMINER S21 HYD.` (also: `ANTMINER S21 HYDRO`)
@@ -128,11 +131,13 @@ Legend:
 		 - [x] `ANTMINER U3S21EXPH`
 	??? note "Z11 family (1 model)"
 		 - [x] `ANTMINER Z11J`
-	??? note "Z15 family (4 models)"
+	??? note "Z15 family (6 models)"
+		 - [x] `805 MINING Z15 (V1.1R2)`
 		 - [x] `ANTMINER Z15`
 		 - [x] `ANTMINER Z15 PRO`
 		 - [x] `ANTMINER Z15E`
 		 - [x] `ANTMINER Z15J`
+		 - [x] `ANTMINER Z15K`
 ??? quote "Auradine (5 models across 5 families)"
 
 	??? note "AH3880 family (1 model)"
