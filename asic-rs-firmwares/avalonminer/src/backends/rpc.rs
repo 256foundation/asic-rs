@@ -15,6 +15,46 @@ static STATS_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(\w+)\[
 static NESTED_STATS_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"'([^']+)':\{([^}]*)}").ok());
 
+/// Escape raw control characters that appear inside JSON strings.
+/// Characters outside strings are left alone, except a trailing NUL from cgminer.
+fn escape_controls_inside_json_strings(response: &str) -> String {
+    let mut escaped = String::with_capacity(response.len());
+    let mut chars = response.chars().peekable();
+    let mut in_string = false;
+    while let Some(ch) = chars.next() {
+        if !in_string {
+            if ch == '"' {
+                in_string = true;
+            }
+            if ch != '\0' {
+                escaped.push(ch);
+            }
+            continue;
+        }
+
+        match ch {
+            '\\' => {
+                escaped.push('\\');
+                if let Some(next) = chars.next() {
+                    escaped.push(next);
+                }
+            }
+            '"' => {
+                in_string = false;
+                escaped.push('"');
+            }
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            control if (control as u32) < 0x20 => {
+                escaped.push_str(&format!("\\u{:04x}", control as u32));
+            }
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
 #[derive(Debug)]
 pub struct AvalonMinerRPCAPI {
     ip: IpAddr,
@@ -27,7 +67,10 @@ impl AvalonMinerRPCAPI {
     }
 
     fn parse_rpc_result(&self, response: &str) -> anyhow::Result<Value> {
-        let mut val: Value = serde_json::from_str(response)?;
+        // setpool's Msg is a multi-line note. The miner puts raw newlines inside
+        // the JSON string, which serde_json rejects before we can read the result.
+        let response = escape_controls_inside_json_strings(response);
+        let mut val: Value = serde_json::from_str(&response)?;
 
         let status_array = val
             .get("STATUS")
@@ -220,6 +263,15 @@ mod parse_rpc_result_nested_tests {
 
     fn test_rpc() -> AvalonMinerRPCAPI {
         AvalonMinerRPCAPI::new(IpAddr::V4(Ipv4Addr::LOCALHOST))
+    }
+
+    #[test]
+    fn setpool_message_with_raw_newlines_parses() {
+        let raw = "{\"STATUS\":[{\"Code\":133,\"Msg\":\"Pool set info:\npool 0 success set to stratum+tcp://10.100.106.101:4444\nworker is avalonaging\nPlease reboot miner to make config work.\n\",\"STATUS\":\"S\",\"When\":1}],\"id\":1}\0";
+        let value = test_rpc().parse_rpc_result(raw).unwrap();
+        let message = value["STATUS"][0]["Msg"].as_str().unwrap();
+        assert!(message.contains("success set to"));
+        assert!(message.contains('\n'));
     }
 
     #[tokio::test]
