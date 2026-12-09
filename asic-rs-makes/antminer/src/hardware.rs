@@ -290,8 +290,11 @@ impl From<AntMinerModel> for MinerHardware {
                 fans: Some(0),
                 boards: Some(vec![Some(84); 3]),
             },
-            // The model label identifies the algorithm. The expected layout is unverified.
-            AntMinerModel::S23eU2H | AntMinerModel::Unknown(_) => Default::default(),
+            AntMinerModel::S23eU2H => Self {
+                fans: None,
+                boards: Some(vec![Some(80); 3]),
+            },
+            AntMinerModel::Unknown(_) => Default::default(),
         }
     }
 }

@@ -2128,6 +2128,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn s23e_u2h_reports_three_hydro_boards_and_skips_the_padded_slot() {
+        let miner = AntMinerV202307::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S23eU2H);
+        // Synthetic readings retain the S23e U2H's STATS field names and types.
+        let results = HashMap::from([(
+            MinerCommand::RPC {
+                command: "stats",
+                parameters: None,
+            },
+            json!({"STATS": [{}, {
+                "rate_unit": "GH",
+                "chain_acn1": 80, "chain_rate1": "286120.50",
+                "chain_acn2": 79, "chain_rate2": "282002.75",
+                "chain_acn3": 80, "chain_rate3": "287005.00",
+                "chain_acn4": 0, "chain_rate4": "",
+            }]}),
+        )]);
+        let mock_api = MockAPIClient::new(results);
+        let mut collector = DataCollector::new_with_client(&miner, &mock_api);
+        let data = collector.collect(&[DataField::Hashboards]).await;
+        let boards = miner.parse_hashboards(&data);
+
+        assert_eq!(boards.len(), 3);
+        for (board, (position, working_chips, ths)) in
+            boards
+                .iter()
+                .zip([(0, 80, 286.1205), (1, 79, 282.00275), (2, 80, 287.005)])
+        {
+            assert_eq!(board.position, position);
+            assert_eq!(board.expected_chips, Some(80));
+            assert_eq!(board.working_chips, Some(working_chips));
+            let rate = board.hashrate.as_ref().expect("reported board rate");
+            assert_eq!(rate.unit, HashRateUnit::TeraHash);
+            assert!((rate.value - ths).abs() < 1e-9);
+        }
+    }
+
+    #[tokio::test]
     async fn z15_pro_standalone_board_and_expected_rates_use_display_unit() {
         let miner = AntMinerV202307::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::Z15Pro);
         let results = HashMap::from([
