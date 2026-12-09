@@ -18,7 +18,8 @@ The table counts gaps per backend. `N + M` means N gaps and M conditional capabi
 | AvalonMiner Stock | `AvalonQMiner` | 4 | 4 | 5 | 10 | 12 |
 | Bitaxe Stock | `Bitaxe200` | 10 | 8 | 1 | 8 | 5 |
 | Bitaxe Stock | `Bitaxe290` | 10 | 9 | 1 | 8 | 4 |
-| Bitaxe Stock | `Bitaxe2140` | 8 | 8 | 1 | 8 | 4 |
+| Bitaxe Stock | `Bitaxe2140` | 8 | 7 | 1 | 8 | 4 |
+| Bitaxe Stock | `Bitaxe2150` | 9 | 7 | 1 | 11 | 0 |
 | Braiins | `BraiinsV2109` | 0 | 5 | 5 | 3 | 11 |
 | Braiins | `BraiinsV2503` | 0 | 4 | 5 | 6 | 8 |
 | Braiins | `BraiinsV2505` | 0 | 4 | 5 | 7 | 7 |
@@ -31,7 +32,7 @@ The table counts gaps per backend. `N + M` means N gaps and M conditional capabi
 | LuxOS | `LuxMinerV1` | 3 | 2 | 4 | 0 | 8 |
 | Marathon | `MaraV1` | 9 | 8 | 6 | 11 | 0 |
 | Nerdaxe Stock | `NerdAxeV1` | 11 | 9 | 5 | 9 | 3 |
-| Nerdaxe Stock | `NerdAxeV1037` | 11 | 8 | 5 | 9 | 3 |
+| Nerdaxe Stock | `NerdAxeV1037` | 11 | 7 | 5 | 9 | 3 |
 | Proto Stock | `ProtoV1` | 4 | 6 | 5 | 8 | 2 |
 | SealMiner Stock | `SealMinerV2025` | 6 | 7 | 5 | 7 | 1 |
 | UMC OS | `PowerPlayV1` | 0 | 1 | 2 + 1 | 2 | 8 |
@@ -516,7 +517,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
 
     **Configuration**
 
-    - `supports_pools_config`
     - `supports_reset_scaling`
     - `supports_scaling_config`
     - `supports_temperature_config`
@@ -551,6 +551,57 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
     - `GetPsuFans` — AxeOS reports miner cooling fan speeds only.
     - `GetFluidTemperature` — AxeOS has no coolant temperature telemetry.
     - `GetDevFeeConnected` — ESP-Miner has no developer-fee pool.
+
+</details>
+
+<details markdown="1">
+<summary>Bitaxe2150</summary>
+
+=== "Missing capabilities"
+
+    **Controls**
+
+    - `supports_set_fault_light`
+    - `supports_set_power_limit`
+    - `supports_set_hashboards_enabled`
+    - `supports_set_tuning_percent`
+    - `supports_restart`
+    - `supports_restart_mining`
+    - `supports_change_password`
+    - `supports_factory_reset`
+    - `supports_read_logs`
+
+    **Configuration**
+
+    - `supports_reset_scaling`
+    - `supports_scaling_config`
+    - `supports_temperature_config`
+    - `supports_timezone_config`
+    - `supports_tuning_config`
+    - `supports_fan_config`
+    - `supports_presets`
+
+    **Firmware**
+
+    - `supports_prepare_firmware`
+
+    **Telemetry**
+
+    - `GetSerialNumber`
+    - `GetPsuFans`
+    - `GetPsus`
+    - `GetFluidTemperature`
+    - `GetTuningPercent`
+    - `GetTuningTarget`
+    - `GetScaledTuningTarget`
+    - `GetTuningCapabilities`
+    - `GetLightFlashing`
+    - `GetIsMining`
+    - `GetDevFeeConnected`
+
+=== "Device limitations"
+
+    No recorded device limitations.
 
 </details>
 
@@ -1244,7 +1295,6 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
 
     **Configuration**
 
-    - `supports_pools_config`
     - `supports_reset_scaling`
     - `supports_scaling_config`
     - `supports_temperature_config`
