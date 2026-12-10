@@ -70,6 +70,16 @@ pub enum AvalonMinerModel {
     #[serde(alias = "1566HU")]
     #[algorithm(HashAlgorithm::SHA256)]
     Avalon1566Hu,
+    #[serde(alias = "1566I")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    Avalon1566I,
+    #[serde(alias = "1566HS")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    Avalon1566Hs,
+    #[serde(alias = "A15XI")]
+    #[serde(alias = "15XI")]
+    #[algorithm(HashAlgorithm::SHA256)]
+    Avalon15xI,
     #[serde(alias = "NANO3")]
     #[algorithm(HashAlgorithm::SHA256)]
     AvalonNano3,
@@ -143,6 +153,22 @@ mod tests {
         assert_eq!(
             AvalonMinerModel::from_str("1566HU").unwrap(),
             AvalonMinerModel::Avalon1566Hu
+        );
+        assert_eq!(
+            AvalonMinerModel::from_str("1566I").unwrap(),
+            AvalonMinerModel::Avalon1566I
+        );
+        assert_eq!(
+            AvalonMinerModel::from_str("1566HS").unwrap(),
+            AvalonMinerModel::Avalon1566Hs
+        );
+        assert_eq!(
+            AvalonMinerModel::from_str("A15XI").unwrap(),
+            AvalonMinerModel::Avalon15xI
+        );
+        assert_eq!(
+            AvalonMinerModel::from_str("15XI").unwrap(),
+            AvalonMinerModel::Avalon15xI
         );
     }
 }

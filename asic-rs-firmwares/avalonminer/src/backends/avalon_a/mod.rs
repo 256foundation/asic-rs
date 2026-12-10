@@ -73,13 +73,32 @@ impl APIClient for AvalonAMiner {
 #[async_trait]
 impl Restart for AvalonAMiner {
     async fn restart(&self) -> anyhow::Result<bool> {
-        let data = self.rpc.send_command("restart", false, None).await?;
-
-        if let Some(status) = data.get("STATUS").and_then(|s| s.as_str()) {
-            return Ok(status == "RESTART");
+        let result = self
+            .rpc
+            .send_command("ascset", false, Some(json!(["0", "reboot,0"])))
+            .await;
+        match result {
+            Ok(data) => {
+                if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                    && let Some(msg) = status
+                        .first()
+                        .and_then(|s| s.get("Msg"))
+                        .and_then(|m| m.as_str())
+                    && msg == "ASC 0 set OK"
+                {
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            // Reboot often drops the RPC connection after the firmware accepts it.
+            Err(e)
+                if e.to_string().contains("No data received")
+                    || e.to_string().contains("timed out") =>
+            {
+                Ok(true)
+            }
+            Err(e) => Err(e),
         }
-
-        Ok(false)
     }
     fn supports_restart(&self) -> bool {
         true
@@ -107,11 +126,9 @@ impl Pause for AvalonAMiner {
 
         if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
             && !status.is_empty()
-            && let Some(status_code) = status[0].get("STATUS").and_then(|s| s.as_str())
-            && status_code == "S"
             && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
         {
-            return Ok(msg == "ASC 0 set OK");
+            return Ok(msg == "ASC 0 set OK" || msg.contains("success softoff"));
         }
 
         Ok(false)
@@ -144,11 +161,9 @@ impl Resume for AvalonAMiner {
             Ok(data) => {
                 if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
                     && !status.is_empty()
-                    && let Some(status_code) = status[0].get("STATUS").and_then(|s| s.as_str())
-                    && status_code == "S"
                     && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
                 {
-                    return Ok(msg == "ASC 0 set OK");
+                    return Ok(msg == "ASC 0 set OK" || msg.contains("success softon"));
                 }
                 Ok(false)
             }
@@ -185,7 +200,9 @@ impl FactoryReset for AvalonAMiner {
     }
 }
 
-impl RestartMining for AvalonAMiner {}
+impl RestartMining for AvalonAMiner {
+    // [unsupported(restart_mining)]: cgminer `restart` was not verified on 1566HU, 1566HA, or 15Pro. Device reboot is `ascset 0,reboot,0`.
+}
 impl RestoreStockOs for AvalonAMiner {}
 
 #[async_trait]
@@ -217,6 +234,9 @@ impl SetFaultLight for AvalonAMiner {
 #[async_trait]
 impl SetPowerLimit for AvalonAMiner {
     async fn set_power_limit(&self, limit: Power) -> anyhow::Result<bool> {
+        if !self.supports_set_power_limit() {
+            anyhow::bail!("Setting power limit is not supported on this Avalon model");
+        }
         let data = self
             .rpc
             .send_command(
@@ -236,12 +256,15 @@ impl SetPowerLimit for AvalonAMiner {
         Err(anyhow::anyhow!("Failed to set power limit"))
     }
     fn supports_set_power_limit(&self) -> bool {
-        true
+        // 1566HA-488 lists worklevel and `worklevel,get` returns a level.
+        // 1566HU-288 and 15Pro-218 return `Unknown option: worklevel`.
+        self.device_info.model == "Avalon1566Ha"
     }
 }
 
 #[async_trait]
 impl SupportsPoolsConfig for AvalonAMiner {
+    // [unsupported(supports_stratum_v2)]: Avalon stock firmware documents Stratum V1 pool URLs.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -251,8 +274,54 @@ impl SupportsPoolsConfig for AvalonAMiner {
             .collect())
     }
 
+    async fn set_pools_config(&self, config: Vec<PoolGroupConfig>) -> anyhow::Result<bool> {
+        let mut pools = config
+            .into_iter()
+            .flat_map(|group| group.pools)
+            .collect::<Vec<_>>();
+        if pools.is_empty() {
+            anyhow::bail!("No pools provided");
+        }
+        pools.truncate(3);
+        for pool in &pools {
+            let url = pool.url.to_string();
+            if url.contains(',') || pool.username.contains(',') || pool.password.contains(',') {
+                anyhow::bail!("Avalon pool fields cannot contain commas");
+            }
+        }
+
+        for (idx, pool) in pools.iter().enumerate() {
+            let url = pool.url.to_string();
+            let data = self
+                .rpc
+                .send_command(
+                    "setpool",
+                    false,
+                    Some(json!([format!(
+                        "admin,admin,{idx},{url},{},{}",
+                        pool.username, pool.password
+                    )])),
+                )
+                .await?;
+
+            let ok = if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                && !status.is_empty()
+                && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
+            {
+                msg == "ASC 0 set OK" || msg.contains("success set to")
+            } else {
+                false
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     fn supports_pools_config(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -1158,6 +1227,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn set_pools_rejects_empty() -> anyhow::Result<()> {
+        let miner = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+
+        let Err(empty) = miner.set_pools_config(vec![]).await else {
+            anyhow::bail!("expected an error for an empty pool config");
+        };
+        assert!(empty.to_string().contains("pool"));
+
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn test_avalon_a_summary_format_hashboards() -> anyhow::Result<()> {
         let miner = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Ha);
         let mut results = HashMap::new();
@@ -1337,6 +1418,82 @@ mod tests {
             Some(Temperature::from_celsius(65.0))
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn power_limit_and_mining_restart_follow_live_firmware() {
+        let ha = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Ha);
+        let hu = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        let pro = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon15);
+
+        assert!(ha.supports_set_power_limit());
+        assert!(!hu.supports_set_power_limit());
+        assert!(!pro.supports_set_power_limit());
+        assert!(!ha.supports_restart_mining());
+    }
+
+    fn live_miner(ack: &str) -> anyhow::Result<AvalonAMiner> {
+        anyhow::ensure!(
+            std::env::var(ack).as_deref() == Ok("1"),
+            "Set {ack}=1 to acknowledge this live Avalon write"
+        );
+        let ip = std::env::var("MINER_IP")?;
+        Ok(AvalonAMiner::new(
+            ip.parse()?,
+            AvalonMinerModel::Avalon1566Ha,
+        ))
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: turns the fault light on, then off; requires MINER_IP and AVALON_LIVE_LIGHT_ACK=1"]
+    async fn set_fault_light_live_turns_on_then_off() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_LIGHT_ACK")?;
+        assert!(miner.supports_set_fault_light());
+        assert!(miner.set_fault_light(true).await?);
+        assert!(miner.set_fault_light(false).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: pauses mining, waits, then resumes; requires MINER_IP and AVALON_LIVE_STANDBY_ACK=1"]
+    async fn pause_resume_live_sleeps_then_wakes() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_STANDBY_ACK")?;
+        assert!(miner.pause(None).await?);
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        assert!(miner.resume(None).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: overwrites pool 0 and does not reboot; requires MINER_IP, AVALON_LIVE_POOL_ACK=1, AVALON_POOL_URL, AVALON_POOL_USER, and AVALON_POOL_PASS"]
+    async fn set_pools_config_live_writes_pool_zero() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let miner = live_miner("AVALON_LIVE_POOL_ACK")?;
+        let pool = PoolConfig {
+            url: std::env::var("AVALON_POOL_URL")?.into(),
+            username: std::env::var("AVALON_POOL_USER")?,
+            password: std::env::var("AVALON_POOL_PASS")?,
+        };
+        assert!(
+            miner
+                .set_pools_config(vec![PoolGroupConfig {
+                    name: "default".to_string(),
+                    quota: 1,
+                    pools: vec![pool],
+                }])
+                .await?
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: reboots the miner and drops RPC; requires MINER_IP and AVALON_LIVE_REBOOT_ACK=1"]
+    async fn restart_live_reboots_miner() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_REBOOT_ACK")?;
+        assert!(miner.supports_restart());
+        assert!(miner.restart().await?);
         Ok(())
     }
 }

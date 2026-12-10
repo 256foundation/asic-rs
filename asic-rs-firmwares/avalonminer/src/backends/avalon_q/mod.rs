@@ -58,17 +58,6 @@ impl AvalonQMiner {
             ),
         }
     }
-
-    /// Reboot the miner
-    pub async fn reboot(&self) -> anyhow::Result<bool> {
-        let data = self.rpc.send_command("restart", false, None).await?;
-
-        if let Some(status) = data.get("STATUS").and_then(|s| s.as_str()) {
-            return Ok(status == "RESTART");
-        }
-
-        Ok(false)
-    }
 }
 
 #[async_trait]
@@ -185,29 +174,10 @@ impl RestartMining for AvalonQMiner {
 }
 impl RestoreStockOs for AvalonQMiner {}
 
-#[async_trait]
 impl SetFaultLight for AvalonQMiner {
-    async fn set_fault_light(&self, fault: bool) -> anyhow::Result<bool> {
-        let command = if fault { "1-1" } else { "1-0" };
-
-        let data = self
-            .rpc
-            .send_command("ascset", false, Some(json!(["0", "led", command])))
-            .await?;
-
-        if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
-            && let Some(msg) = status
-                .first()
-                .and_then(|s| s.get("Msg"))
-                .and_then(|m| m.as_str())
-        {
-            return Ok(msg == "ASC 0 set OK");
-        }
-
-        Err(anyhow::anyhow!("Failed to set fault light to {}", command))
-    }
+    // [unsupported(supports_set_fault_light)]: Q firmware 25052801_14a19a2 returns `Unknown option: led`. Its ascset help list also omits led.
     fn supports_set_fault_light(&self) -> bool {
-        true
+        false
     }
 }
 
@@ -302,8 +272,37 @@ impl SupportsPoolsConfig for AvalonQMiner {
 
 #[async_trait]
 impl Restart for AvalonQMiner {
+    async fn restart(&self) -> anyhow::Result<bool> {
+        let result = self
+            .rpc
+            .send_command("ascset", false, Some(json!(["0", "reboot,0"])))
+            .await;
+        match result {
+            Ok(data) => {
+                if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                    && let Some(msg) = status
+                        .first()
+                        .and_then(|s| s.get("Msg"))
+                        .and_then(|m| m.as_str())
+                    && msg == "ASC 0 set OK"
+                {
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            // Reboot often drops the RPC connection after the firmware accepts it.
+            Err(e)
+                if e.to_string().contains("No data received")
+                    || e.to_string().contains("timed out") =>
+            {
+                Ok(true)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     fn supports_restart(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -1217,6 +1216,7 @@ impl SupportsTuningConfig for AvalonQMiner {
 
 #[async_trait]
 impl SupportsFanConfig for AvalonQMiner {
+    // [unsupported(supports_fan_config)]: `ascset 0,fan-spd` can set a ratio, but stats only report live RPM, not the manual or automatic setpoint.
     fn supports_fan_config(&self) -> bool {
         false
     }
@@ -1554,6 +1554,67 @@ mod tests {
         assert!(msg.contains("pool 0 success set to stratum+tcp://10.100.106.101:4444"));
         assert!(msg.contains("Please reboot miner to make config work."));
         assert!(msg == "ASC 0 set OK" || msg.contains("success set to"));
+        Ok(())
+    }
+
+    #[test]
+    fn fault_light_is_unsupported() {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        assert!(!miner.supports_set_fault_light());
+        assert!(!miner.supports_restart_mining());
+    }
+
+    fn live_miner(ack: &str) -> anyhow::Result<AvalonQMiner> {
+        anyhow::ensure!(
+            std::env::var(ack).as_deref() == Ok("1"),
+            "Set {ack}=1 to acknowledge this live Avalon write"
+        );
+        let ip = std::env::var("MINER_IP")?;
+        Ok(AvalonQMiner::new(
+            ip.parse()?,
+            AvalonMinerModel::AvalonHomeQ,
+        ))
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: pauses mining, waits, then resumes; requires MINER_IP and AVALON_LIVE_STANDBY_ACK=1"]
+    async fn pause_resume_live_sleeps_then_wakes() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_STANDBY_ACK")?;
+        assert!(miner.pause(None).await?);
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        assert!(miner.resume(None).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: overwrites pool 0 and does not reboot; requires MINER_IP, AVALON_LIVE_POOL_ACK=1, AVALON_POOL_URL, AVALON_POOL_USER, and AVALON_POOL_PASS"]
+    async fn set_pools_config_live_writes_pool_zero() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let miner = live_miner("AVALON_LIVE_POOL_ACK")?;
+        let pool = PoolConfig {
+            url: std::env::var("AVALON_POOL_URL")?.into(),
+            username: std::env::var("AVALON_POOL_USER")?,
+            password: std::env::var("AVALON_POOL_PASS")?,
+        };
+        assert!(
+            miner
+                .set_pools_config(vec![PoolGroupConfig {
+                    name: "default".to_string(),
+                    quota: 1,
+                    pools: vec![pool],
+                }])
+                .await?
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: reboots the miner and drops RPC; requires MINER_IP and AVALON_LIVE_REBOOT_ACK=1"]
+    async fn restart_live_reboots_miner() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_REBOOT_ACK")?;
+        assert!(miner.supports_restart());
+        assert!(miner.restart().await?);
         Ok(())
     }
 }
