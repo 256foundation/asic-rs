@@ -354,4 +354,3 @@ crate-type = ["lib"]
 
 [patch.crates-io]
 reqwest = { git = "https://github.com/cfilipescu/reqwest.git", branch = "feat/tcp-linger-hyper-util" }
-hyper-util = { git = "https://github.com/cfilipescu/hyper-util.git", branch = "feat/tcp-linger" }

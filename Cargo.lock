@@ -1517,8 +1517,9 @@ dependencies = [
 
 [[package]]
 name = "hyper-util"
-version = "0.1.21"
-source = "git+https://github.com/cfilipescu/hyper-util.git?branch=feat%2Ftcp-linger#9c4f7bcc79c14e6a63f529485f135668641134a2"
+version = "0.1.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "94af64f0498600fb68aac31ebe9a148489f3f12b989fc22072be2b82368e268a"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2365,7 +2366,7 @@ checksum = "dc897dd8d9e8bd1ed8cdad82b5966c3e0ecae09fb1907d58efaa013543185d0a"
 [[package]]
 name = "reqwest"
 version = "0.13.5"
-source = "git+https://github.com/cfilipescu/reqwest.git?branch=feat%2Ftcp-linger-hyper-util#b8f33e37c14e5a2b553238a158430aeb3426bea1"
+source = "git+https://github.com/cfilipescu/reqwest.git?branch=feat%2Ftcp-linger-hyper-util#d1deb8e82b3dcdb83fa112e3786e63db47ae5da9"
 dependencies = [
  "base64 0.23.1",
  "bytes",
