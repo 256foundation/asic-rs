@@ -100,29 +100,19 @@ impl GetConfigsLocations for WhatsMinerV3 {
             command: "get.device.info",
             parameters: None,
         };
-        let rpc_get_miner_status_summary: MinerCommand = MinerCommand::RPC {
-            command: "get.miner.status",
-            parameters: Some(json!("summary")),
+        const RPC_GET_MINER_SETTING: MinerCommand = MinerCommand::RPC {
+            command: "get.miner.setting",
+            parameters: None,
         };
         match data_field {
-            ConfigField::Tuning => vec![
-                (
-                    RPC_GET_DEVICE_INFO,
-                    ConfigExtractor {
-                        func: get_by_pointer,
-                        key: Some("/msg/power/mode"),
-                        tag: Some("mode"),
-                    },
-                ),
-                (
-                    rpc_get_miner_status_summary,
-                    ConfigExtractor {
-                        func: get_by_pointer,
-                        key: Some("/msg/summary/power-limit"),
-                        tag: Some("limit"),
-                    },
-                ),
-            ],
+            ConfigField::Tuning => vec![(
+                RPC_GET_MINER_SETTING,
+                ConfigExtractor {
+                    func: get_by_pointer,
+                    key: Some("/msg"),
+                    tag: None,
+                },
+            )],
             ConfigField::Fan => vec![(
                 RPC_GET_DEVICE_INFO,
                 ConfigExtractor {
@@ -159,6 +149,10 @@ impl GetDataLocations for WhatsMinerV3 {
         let rpc_get_miner_status_edevs: MinerCommand = MinerCommand::RPC {
             command: "get.miner.status",
             parameters: Some(json!("edevs")),
+        };
+        const RPC_GET_MINER_SETTING: MinerCommand = MinerCommand::RPC {
+            command: "get.miner.setting",
+            parameters: None,
         };
 
         match data_field {
@@ -218,24 +212,14 @@ impl GetDataLocations for WhatsMinerV3 {
                     tag: None,
                 },
             )],
-            DataField::TuningTarget => vec![
-                (
-                    RPC_GET_DEVICE_INFO,
-                    DataExtractor {
-                        func: get_by_pointer,
-                        key: Some("/msg/power/mode"),
-                        tag: Some("mode"),
-                    },
-                ),
-                (
-                    rpc_get_miner_status_summary,
-                    DataExtractor {
-                        func: get_by_pointer,
-                        key: Some("/msg/summary/power-limit"),
-                        tag: Some("limit"),
-                    },
-                ),
-            ],
+            DataField::TuningTarget => vec![(
+                RPC_GET_MINER_SETTING,
+                DataExtractor {
+                    func: get_by_pointer,
+                    key: Some("/msg"),
+                    tag: None,
+                },
+            )],
             DataField::Fans => vec![(
                 rpc_get_miner_status_summary,
                 DataExtractor {
@@ -538,23 +522,16 @@ impl GetWattage for WhatsMinerV3 {
         data.extract_map::<f64, _>(DataField::Wattage, Power::from_watts)
     }
 }
-/// Parses tuning target from V3 tagged data (mode from get.device.info, limit from summary).
-/// Mode "0" (Low) / "2" (High) → MiningMode, "1" (Normal) / unknown → Power(limit).
+/// In Normal mode the configured wattage represents the tuning target.
 fn parse_v3_tuning(tuning: &Value) -> Option<TuningTarget> {
-    if let Some(mode_str) = tuning.get("mode").and_then(Value::as_str) {
-        match mode_str {
-            "0" => return Some(TuningTarget::MiningMode(MiningMode::Low)),
-            "2" => return Some(TuningTarget::MiningMode(MiningMode::High)),
-            // "1" (Normal) falls through to power limit
-            other => {
-                tracing::debug!("V3 power mode '{other}' treated as Normal, using power limit")
-            }
-        }
+    match tuning.get("power-mode").and_then(Value::as_str) {
+        Some("low") => Some(TuningTarget::MiningMode(MiningMode::Low)),
+        Some("high") => Some(TuningTarget::MiningMode(MiningMode::High)),
+        _ => tuning
+            .get("power-limit")
+            .and_then(Value::as_f64)
+            .map(|w| TuningTarget::Power(Power::from_watts(w))),
     }
-    tuning
-        .get("limit")
-        .and_then(Value::as_f64)
-        .map(|w| TuningTarget::Power(Power::from_watts(w)))
 }
 
 impl GetTuningTarget for WhatsMinerV3 {
@@ -703,12 +680,16 @@ impl SetFaultLight for WhatsMinerV3 {
 #[async_trait]
 impl SetPowerLimit for WhatsMinerV3 {
     async fn set_power_limit(&self, limit: Power) -> anyhow::Result<bool> {
-        let data = self
-            .rpc
-            .send_command("set.miner.power_limit", true, Some(json!(limit.as_watts())))
-            .await;
+        if self
+            .apply_tuning_target(&TuningTarget::Power(limit))
+            .await
+            .is_err()
+        {
+            return Ok(false);
+        }
 
-        Ok(data.is_ok())
+        self.reset_to_normal_mode().await?;
+        Ok(true)
     }
     fn supports_set_power_limit(&self) -> bool {
         true
@@ -912,9 +893,9 @@ impl Validate for WhatsMinerV3 {
     }
 }
 
-/// Maps a TuningConfig to the WhatsMiner V3 RPC command name and parameter.
-fn tuning_config_to_v3_rpc(config: &TuningConfig) -> anyhow::Result<(&'static str, Value)> {
-    match &config.target {
+/// Maps a tuning target to the WhatsMiner V3 RPC command name and parameter.
+fn tuning_target_to_v3_rpc(target: &TuningTarget) -> anyhow::Result<(&'static str, Value)> {
+    match target {
         TuningTarget::Manual { .. } => {
             anyhow::bail!(
                 "Manual tuning target is not supported on {}",
@@ -927,7 +908,7 @@ fn tuning_config_to_v3_rpc(config: &TuningConfig) -> anyhow::Result<(&'static st
                 MiningMode::Normal => "normal",
                 MiningMode::High => "high",
             };
-            Ok(("set.miner.mode", json!(mode_str)))
+            Ok(("set.miner.power_mode", json!(mode_str)))
         }
         TuningTarget::Power(limit) => Ok(("set.miner.power_limit", json!(limit.as_watts()))),
         TuningTarget::HashRate(_) => {
@@ -945,6 +926,46 @@ fn tuning_config_to_v3_rpc(config: &TuningConfig) -> anyhow::Result<(&'static st
     }
 }
 
+impl WhatsMinerV3 {
+    async fn apply_tuning_target(&self, target: &TuningTarget) -> anyhow::Result<()> {
+        let (command, param) = tuning_target_to_v3_rpc(target)?;
+        let v3_cmd = MinerCommand::RPC {
+            command,
+            parameters: Some(param),
+        };
+        let Err(err) = self.get_api_result(&v3_cmd).await else {
+            return Ok(());
+        };
+        let TuningTarget::MiningMode(mode) = target else {
+            return Err(err);
+        };
+
+        tracing::warn!("V3 mining mode command failed, trying V2: {err}");
+        let v2_cmd = MinerCommand::RPC {
+            command: match mode {
+                MiningMode::Low => "set_low_power",
+                MiningMode::Normal => "set_normal_power",
+                MiningMode::High => "set_high_power",
+            },
+            parameters: None,
+        };
+        match self.get_api_result(&v2_cmd).await {
+            Ok(_) => Ok(()),
+            Err(e) if is_expected_write_error(&e) => {
+                tracing::debug!("V2 mining mode command did not respond ({e}), assuming applied");
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn reset_to_normal_mode(&self) -> anyhow::Result<()> {
+        self.apply_tuning_target(&TuningTarget::MiningMode(MiningMode::Normal))
+            .await
+            .context("Power limit accepted, but the Normal mode reset failed")
+    }
+}
+
 #[async_trait]
 impl SupportsTuningConfig for WhatsMinerV3 {
     async fn set_tuning_config(
@@ -952,67 +973,12 @@ impl SupportsTuningConfig for WhatsMinerV3 {
         config: TuningConfig,
         _scaling_config: Option<ScalingConfig>,
     ) -> anyhow::Result<bool> {
-        let is_power_target = matches!(&config.target, TuningTarget::Power(_));
-        let (command, param) = tuning_config_to_v3_rpc(&config)?;
-        let v3_cmd = MinerCommand::RPC {
-            command,
-            parameters: Some(param),
-        };
-        let result = self.get_api_result(&v3_cmd).await;
-        if result.is_ok() {
-            // Reset mode to Normal after setting a power limit so that
-            // subsequent reads return Power(watts) instead of a stale mode.
-            // Try V3 first; routing sends V2-style command to port 4028.
-            if is_power_target {
-                let v3_reset = MinerCommand::RPC {
-                    command: "set.miner.mode",
-                    parameters: Some(json!("normal")),
-                };
-                if self.get_api_result(&v3_reset).await.is_err() {
-                    let v2_reset = MinerCommand::RPC {
-                        command: "set_normal_power",
-                        parameters: None,
-                    };
-                    let _ = self.get_api_result(&v2_reset).await;
-                }
-            }
-            return Ok(true);
+        self.apply_tuning_target(&config.target).await?;
+        if matches!(config.target, TuningTarget::Power(_)) {
+            self.reset_to_normal_mode().await?;
         }
 
-        let Err(err) = result else {
-            return Ok(true);
-        };
-        tracing::warn!("set_tuning_config V3 RPC failed: {err}");
-
-        // Fall back to V2 for MiningMode on any V3 error — set.miner.mode is
-        // not universally supported and may return an error or timeout.
-        // Mining mode commands are fire-and-forget: the miner applies the
-        // change but never responds, causing a read timeout.
-        if let TuningTarget::MiningMode(mode) = &config.target {
-            let v2_cmd = MinerCommand::RPC {
-                command: match mode {
-                    MiningMode::Low => "set_low_power",
-                    MiningMode::Normal => "set_normal_power",
-                    MiningMode::High => "set_high_power",
-                },
-                parameters: None,
-            };
-            match self.get_api_result(&v2_cmd).await {
-                Ok(_) => return Ok(true),
-                Err(e) if is_expected_write_error(&e) => {
-                    tracing::debug!(
-                        "set_tuning_config: V2 mining mode fallback didn't respond ({e}), assuming applied"
-                    );
-                    return Ok(true);
-                }
-                Err(e) => {
-                    tracing::warn!("set_tuning_config V2 fallback RPC failed: {e}");
-                    return Err(e);
-                }
-            }
-        }
-
-        Err(err)
+        Ok(true)
     }
 
     fn parse_tuning_config(
@@ -1153,10 +1119,10 @@ mod tests {
     fn test_tuning_config_to_rpc_mining_mode_low() {
         // Act
         let config = TuningConfig::new(TuningTarget::MiningMode(MiningMode::Low));
-        let (cmd, param) = tuning_config_to_v3_rpc(&config).unwrap();
+        let (cmd, param) = tuning_target_to_v3_rpc(&config.target).unwrap();
 
         // Assert
-        assert_eq!(cmd, "set.miner.mode");
+        assert_eq!(cmd, "set.miner.power_mode");
         assert_eq!(param, json!("low"));
     }
 
@@ -1164,10 +1130,10 @@ mod tests {
     fn test_tuning_config_to_rpc_mining_mode_normal() {
         // Act
         let config = TuningConfig::new(TuningTarget::MiningMode(MiningMode::Normal));
-        let (cmd, param) = tuning_config_to_v3_rpc(&config).unwrap();
+        let (cmd, param) = tuning_target_to_v3_rpc(&config.target).unwrap();
 
         // Assert
-        assert_eq!(cmd, "set.miner.mode");
+        assert_eq!(cmd, "set.miner.power_mode");
         assert_eq!(param, json!("normal"));
     }
 
@@ -1175,10 +1141,10 @@ mod tests {
     fn test_tuning_config_to_rpc_mining_mode_high() {
         // Act
         let config = TuningConfig::new(TuningTarget::MiningMode(MiningMode::High));
-        let (cmd, param) = tuning_config_to_v3_rpc(&config).unwrap();
+        let (cmd, param) = tuning_target_to_v3_rpc(&config.target).unwrap();
 
         // Assert
-        assert_eq!(cmd, "set.miner.mode");
+        assert_eq!(cmd, "set.miner.power_mode");
         assert_eq!(param, json!("high"));
     }
 
@@ -1186,7 +1152,7 @@ mod tests {
     fn test_tuning_config_to_rpc_power_limit() {
         // Act
         let config = TuningConfig::new(TuningTarget::Power(Power::from_watts(3000.0)));
-        let (cmd, param) = tuning_config_to_v3_rpc(&config).unwrap();
+        let (cmd, param) = tuning_target_to_v3_rpc(&config.target).unwrap();
 
         // Assert
         assert_eq!(cmd, "set.miner.power_limit");
@@ -1201,7 +1167,7 @@ mod tests {
             unit: HashRateUnit::TeraHash,
             algo: HashAlgorithm::SHA256,
         }));
-        let result = tuning_config_to_v3_rpc(&config);
+        let result = tuning_target_to_v3_rpc(&config.target);
 
         // Assert
         assert!(result.is_err());
@@ -1212,7 +1178,10 @@ mod tests {
         // Arrange
         let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M60SVK30);
         let mut data = HashMap::new();
-        data.insert(ConfigField::Tuning, json!({"mode": "0", "limit": 3600}));
+        data.insert(
+            ConfigField::Tuning,
+            json!({"power-mode": "low", "power-limit": 3600}),
+        );
 
         // Act
         let config = miner.parse_tuning_config(&data).unwrap();
@@ -1226,7 +1195,10 @@ mod tests {
         // Arrange
         let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M60SVK30);
         let mut data = HashMap::new();
-        data.insert(ConfigField::Tuning, json!({"mode": "2", "limit": 3600}));
+        data.insert(
+            ConfigField::Tuning,
+            json!({"power-mode": "high", "power-limit": 3600}),
+        );
 
         // Act
         let config = miner.parse_tuning_config(&data).unwrap();
@@ -1240,7 +1212,10 @@ mod tests {
         // Arrange
         let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M60SVK30);
         let mut data = HashMap::new();
-        data.insert(ConfigField::Tuning, json!({"mode": "1", "limit": 3600}));
+        data.insert(
+            ConfigField::Tuning,
+            json!({"power-mode": "normal", "power-limit": 3600}),
+        );
 
         // Act
         let config = miner.parse_tuning_config(&data).unwrap();
@@ -1270,13 +1245,15 @@ mod integration_tests {
         // Arrange
         let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M60SVK40);
         let mut results = HashMap::new();
+        let mut device_info = Value::from_str(GET_DEVICE_INFO_COMMAND)?;
+        device_info["msg"]["power"]["mode"] = json!("2");
 
         results.insert(
             MinerCommand::RPC {
                 command: "get.device.info",
                 parameters: None,
             },
-            Value::from_str(GET_DEVICE_INFO_COMMAND)?,
+            device_info,
         );
         results.insert(
             MinerCommand::RPC {
@@ -1300,9 +1277,19 @@ mod integration_tests {
             Value::from_str(GET_MINER_STATUS_EDEVS_COMMAND)?,
         );
 
+        results.insert(
+            MinerCommand::RPC {
+                command: "get.miner.setting",
+                parameters: None,
+            },
+            json!({"msg": {"power-mode": "normal", "power-limit": 3400}}),
+        );
         let mock_api = MockAPIClient::new(results);
 
         // Act
+        let mut config_collector = ConfigCollector::new_with_client(&miner, &mock_api);
+        let config =
+            miner.parse_tuning_config(&config_collector.collect(&[ConfigField::Tuning]).await)?;
         let mut collector = DataCollector::new_with_client(&miner, &mock_api);
         let data = collector.collect_all().await;
         let miner_data = miner.parse_data(data);
@@ -1342,8 +1329,9 @@ mod integration_tests {
         assert_eq!(miner_data.wattage, Some(Power::from_watts(3156.0)));
         assert_eq!(
             miner_data.tuning_target,
-            Some(TuningTarget::Power(Power::from_watts(3600.0)))
+            Some(TuningTarget::Power(Power::from_watts(3400.0)))
         );
+        assert_eq!(Some(config.target), miner_data.tuning_target);
         assert_eq!(miner_data.uptime, Some(Duration::from_secs(50000)));
         assert!(miner_data.is_mining);
         assert_eq!(miner_data.fans.len(), 2);
