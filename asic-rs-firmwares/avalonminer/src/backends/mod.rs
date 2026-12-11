@@ -35,15 +35,27 @@ fn parse_last_share_time(pool: &Value, elapsed: Option<u64>) -> Option<u64> {
 
 pub struct AvalonMiner;
 
-impl MinerConstructor for AvalonMiner {
-    #[allow(clippy::new_ret_no_self)]
-    fn new(ip: IpAddr, model: impl MinerModel, _: Option<semver::Version>) -> Box<dyn Miner> {
+impl AvalonMiner {
+    pub fn with_reported_model(
+        ip: IpAddr,
+        model: impl MinerModel,
+        reported_model: Option<String>,
+    ) -> Box<dyn Miner> {
         let avalon_model = (&model as &dyn Any)
             .downcast_ref::<AvalonMinerModel>()
             .cloned();
         match avalon_model {
-            Some(AvalonMinerModel::AvalonHomeQ) => Box::new(AvalonQMiner::new(ip, model)),
-            _ => Box::new(AvalonAMiner::new(ip, model)),
+            Some(AvalonMinerModel::AvalonHomeQ) => {
+                Box::new(AvalonQMiner::with_reported_model(ip, model, reported_model))
+            }
+            _ => Box::new(AvalonAMiner::with_reported_model(ip, model, reported_model)),
         }
+    }
+}
+
+impl MinerConstructor for AvalonMiner {
+    #[allow(clippy::new_ret_no_self)]
+    fn new(ip: IpAddr, model: impl MinerModel, _: Option<semver::Version>) -> Box<dyn Miner> {
+        Self::with_reported_model(ip, model, None)
     }
 }

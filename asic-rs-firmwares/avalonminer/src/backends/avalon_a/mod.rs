@@ -41,10 +41,19 @@ pub struct AvalonAMiner {
     ip: IpAddr,
     rpc: AvalonMinerRPCAPI,
     device_info: DeviceInfo,
+    reported_model: Option<String>,
 }
 
 impl AvalonAMiner {
     pub fn new(ip: IpAddr, model: impl MinerModel) -> Self {
+        Self::with_reported_model(ip, model, None)
+    }
+
+    pub fn with_reported_model(
+        ip: IpAddr,
+        model: impl MinerModel,
+        reported_model: Option<String>,
+    ) -> Self {
         Self {
             ip,
             rpc: AvalonMinerRPCAPI::new(ip),
@@ -53,6 +62,7 @@ impl AvalonAMiner {
                 AvalonStockFirmware::default(),
                 HashAlgorithm::SHA256,
             ),
+            reported_model,
         }
     }
 }
@@ -544,6 +554,10 @@ impl GetIP for AvalonAMiner {
 impl GetDeviceInfo for AvalonAMiner {
     fn get_device_info(&self) -> DeviceInfo {
         self.device_info.clone()
+    }
+
+    fn reported_model(&self) -> Option<String> {
+        self.reported_model.clone()
     }
 }
 
