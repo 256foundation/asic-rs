@@ -1,0 +1,57 @@
+{
+  "STATUS": [
+    {
+      "Code": 203,
+      "Description": "BOSminer bosminer-plus-am1-s9 0.7.0-52331c5f",
+      "Msg": "Tuner Status",
+      "STATUS": "S",
+      "When": 1797091454
+    }
+  ],
+  "TUNERSTATUS": [
+    {
+      "ApproximateChainPowerConsumption": 723,
+      "ApproximateMinerPowerConsumption": 798,
+      "DynamicPowerScaling": {
+        "ScaledPowerLimit": 800
+      },
+      "PowerLimit": 900,
+      "TunerChainStatus": [
+        {
+          "ApproximatePowerConsumptionWatt": 241,
+          "HashchainIndex": 6,
+          "Iteration": 1,
+          "LoadedProfileCreatedOn": 1794938857,
+          "PowerLimitWatt": 241,
+          "StageElapsed": 3788,
+          "Status": "Stable",
+          "TunerRunning": true,
+          "TuningElapsed": 3804
+        },
+        {
+          "ApproximatePowerConsumptionWatt": 241,
+          "HashchainIndex": 7,
+          "Iteration": 1,
+          "LoadedProfileCreatedOn": 1792601968,
+          "PowerLimitWatt": 241,
+          "StageElapsed": 3788,
+          "Status": "Stable",
+          "TunerRunning": true,
+          "TuningElapsed": 3804
+        },
+        {
+          "ApproximatePowerConsumptionWatt": 241,
+          "HashchainIndex": 8,
+          "Iteration": 1,
+          "LoadedProfileCreatedOn": 1794930245,
+          "PowerLimitWatt": 241,
+          "StageElapsed": 3788,
+          "Status": "Stable",
+          "TunerRunning": true,
+          "TuningElapsed": 3804
+        }
+      ]
+    }
+  ],
+  "id": 1
+}

@@ -1,0 +1,32 @@
+{
+  "STATUS": [
+    {
+      "Code": 201,
+      "Description": "BOSminer bosminer-plus-am1-s9 0.7.0-52331c5f",
+      "Msg": "3 Temp(s)",
+      "STATUS": "S",
+      "When": 1797091454
+    }
+  ],
+  "TEMPS": [
+    {
+      "Board": 74.0,
+      "Chip": 89.0,
+      "ID": 6,
+      "TEMP": 0
+    },
+    {
+      "Board": 69.0,
+      "Chip": 78.9375,
+      "ID": 7,
+      "TEMP": 1
+    },
+    {
+      "Board": 72.0,
+      "Chip": 87.0,
+      "ID": 8,
+      "TEMP": 2
+    }
+  ],
+  "id": 1
+}

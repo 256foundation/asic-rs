@@ -1,0 +1,18 @@
+{
+  "STATUS": [
+    {
+      "Code": 22,
+      "Description": "BOSminer bosminer-plus-am1-s9 0.7.0-52331c5f",
+      "Msg": "BOSminer versions",
+      "STATUS": "S",
+      "When": 1797091454
+    }
+  ],
+  "VERSION": [
+    {
+      "API": "3.7",
+      "BOSminer": "bosminer-plus-am1-s9 0.7.0-52331c5f"
+    }
+  ],
+  "id": 1
+}

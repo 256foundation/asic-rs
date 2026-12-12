@@ -1,0 +1,53 @@
+{
+  "DEVDETAILS": [
+    {
+      "Chips": 63,
+      "Cores": 7182,
+      "DEVDETAILS": 0,
+      "Device Path": "",
+      "Driver": "",
+      "Frequency": 483218856,
+      "ID": 6,
+      "Kernel": "",
+      "Model": "Antminer S9",
+      "Name": "Hash Chain 6",
+      "Voltage": 7.9415130615234375
+    },
+    {
+      "Chips": 63,
+      "Cores": 7182,
+      "DEVDETAILS": 1,
+      "Device Path": "",
+      "Driver": "",
+      "Frequency": 483218856,
+      "ID": 7,
+      "Kernel": "",
+      "Model": "Antminer S9",
+      "Name": "Hash Chain 7",
+      "Voltage": 7.9415130615234375
+    },
+    {
+      "Chips": 63,
+      "Cores": 7182,
+      "DEVDETAILS": 2,
+      "Device Path": "",
+      "Driver": "",
+      "Frequency": 482774411,
+      "ID": 8,
+      "Kernel": "",
+      "Model": "Antminer S9",
+      "Name": "Hash Chain 8",
+      "Voltage": 7.9415130615234375
+    }
+  ],
+  "STATUS": [
+    {
+      "Code": 69,
+      "Description": "BOSminer bosminer-plus-am1-s9 0.7.0-52331c5f",
+      "Msg": "Device Details",
+      "STATUS": "S",
+      "When": 1797091454
+    }
+  ],
+  "id": 1
+}

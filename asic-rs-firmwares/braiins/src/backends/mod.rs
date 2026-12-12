@@ -1,3 +1,4 @@
+pub mod legacy;
 pub(crate) mod util;
 pub mod v21_09;
 pub mod v25_03;

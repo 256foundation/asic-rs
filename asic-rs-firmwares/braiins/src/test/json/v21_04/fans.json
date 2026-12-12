@@ -1,0 +1,38 @@
+{
+  "FANS": [
+    {
+      "FAN": 0,
+      "ID": 0,
+      "RPM": 1920,
+      "Speed": 52
+    },
+    {
+      "FAN": 1,
+      "ID": 1,
+      "RPM": 1920,
+      "Speed": 52
+    },
+    {
+      "FAN": 2,
+      "ID": 2,
+      "RPM": 0,
+      "Speed": 52
+    },
+    {
+      "FAN": 3,
+      "ID": 3,
+      "RPM": 0,
+      "Speed": 52
+    }
+  ],
+  "STATUS": [
+    {
+      "Code": 202,
+      "Description": "BOSminer bosminer-plus-am1-s9 0.7.0-52331c5f",
+      "Msg": "4 Fan(s)",
+      "STATUS": "S",
+      "When": 1797091454
+    }
+  ],
+  "id": 1
+}

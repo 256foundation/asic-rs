@@ -1,0 +1,46 @@
+{
+  "STATUS": [
+    {
+      "Code": 11,
+      "Description": "BOSminer bosminer-plus-am1-s9 0.7.0-52331c5f",
+      "Msg": "Summary",
+      "STATUS": "S",
+      "When": 1797091454
+    }
+  ],
+  "SUMMARY": [
+    {
+      "Accepted": 77,
+      "Best Share": 131072,
+      "Device Hardware%": 0.0016493043028287632,
+      "Device Rejected%": 0.0,
+      "Difficulty Accepted": 10092544.0,
+      "Difficulty Rejected": 0.0,
+      "Difficulty Stale": 0.0,
+      "Discarded": 0,
+      "Elapsed": 4006,
+      "Found Blocks": 0,
+      "Get Failures": 0,
+      "Getworks": 103,
+      "Hardware Errors": 24,
+      "Last getwork": 1797091454,
+      "Local Work": 12130940,
+      "MHS 15m": 10329724.32868967,
+      "MHS 1m": 10354038.992586616,
+      "MHS 24h": 466871.9426256787,
+      "MHS 5m": 10358673.014524782,
+      "MHS 5s": 10497123.209772257,
+      "MHS av": 10997531.950498626,
+      "Network Blocks": 0,
+      "Pool Rejected%": 0.0,
+      "Pool Stale%": 0.0,
+      "Rejected": 0,
+      "Remote Failures": 0,
+      "Stale": 0,
+      "Total MH": 44059629948.23987,
+      "Utility": 1.1532700948577135,
+      "Work Utility": 140655.68622816112
+    }
+  ],
+  "id": 1
+}
