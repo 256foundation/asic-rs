@@ -44,6 +44,7 @@ pub struct AvalonQMiner {
     ip: IpAddr,
     rpc: AvalonMinerRPCAPI,
     device_info: DeviceInfo,
+    auth: MinerAuth,
 }
 
 impl AvalonQMiner {
@@ -56,6 +57,7 @@ impl AvalonQMiner {
                 AvalonStockFirmware::default(),
                 HashAlgorithm::SHA256,
             ),
+            auth: Self::default_auth(),
         }
     }
 }
@@ -152,18 +154,21 @@ impl Resume for AvalonQMiner {
 }
 
 impl ChangePassword for AvalonQMiner {
+    // [unsupported(supports_change_password)]: The Avalon Q command list has no web-password command.
     fn supports_change_password(&self) -> bool {
         false
     }
 }
 
 impl ReadLogs for AvalonQMiner {
+    // [unsupported(supports_read_logs)]: The Avalon Q command list has no log-read command.
     fn supports_read_logs(&self) -> bool {
         false
     }
 }
 
 impl FactoryReset for AvalonQMiner {
+    // [unsupported(supports_factory_reset)]: The Avalon Q command list has no factory-restore command.
     fn supports_factory_reset(&self) -> bool {
         false
     }
@@ -175,7 +180,7 @@ impl RestartMining for AvalonQMiner {
 impl RestoreStockOs for AvalonQMiner {}
 
 impl SetFaultLight for AvalonQMiner {
-    // [unsupported(supports_set_fault_light)]: Q firmware 25052801_14a19a2 returns `Unknown option: led`. Its ascset help list also omits led.
+    // [unsupported(supports_set_fault_light)]: The Avalon Q command list has no light command. Firmware 25052801_14a19a2 returns `Unknown option: led`. `ledset` is the Nano3s command, not Q's.
     fn supports_set_fault_light(&self) -> bool {
         false
     }
@@ -234,6 +239,16 @@ impl SupportsPoolsConfig for AvalonQMiner {
                 anyhow::bail!("Avalon Q pool fields cannot contain commas");
             }
         }
+        // Web login comes from set_auth. The factory default is admin/admin.
+        // Nano3 and Nano3s publish this same top-level `setpool` command; they send
+        // it from the A backend because their telemetry path is not the Q parser.
+        // A changed password has to be passed by the caller.
+        if self.auth.token().is_some() || self.auth.username().is_empty() {
+            anyhow::bail!("Avalon Q pool changes need a web username and password; call set_auth");
+        }
+        if self.auth.username().contains(',') || self.auth.password().contains(',') {
+            anyhow::bail!("Avalon Q web login cannot contain commas");
+        }
 
         for (idx, pool) in pools.iter().enumerate() {
             let url = pool.url.to_string();
@@ -243,8 +258,11 @@ impl SupportsPoolsConfig for AvalonQMiner {
                     "setpool",
                     false,
                     Some(json!([format!(
-                        "admin,admin,{idx},{url},{},{}",
-                        pool.username, pool.password
+                        "{},{},{idx},{url},{},{}",
+                        self.auth.username(),
+                        self.auth.password(),
+                        pool.username,
+                        pool.password
                     )])),
                 )
                 .await?;
@@ -1119,13 +1137,24 @@ impl SupportsScalingConfig for AvalonQMiner {
 
 #[async_trait]
 impl UpgradeFirmware for AvalonQMiner {
+    // [unsupported(supports_upgrade_firmware)]: Port 4028 has no firmware upload command.
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
 }
 
-impl HasAuth for AvalonQMiner {}
-impl HasDefaultAuth for AvalonQMiner {}
+impl HasDefaultAuth for AvalonQMiner {
+    fn default_auth() -> MinerAuth {
+        // Factory web login in the Avalon Q command reference.
+        MinerAuth::new("admin", "admin")
+    }
+}
+
+impl HasAuth for AvalonQMiner {
+    fn set_auth(&mut self, auth: MinerAuth) {
+        self.auth = auth;
+    }
+}
 
 impl Validate for AvalonQMiner {
     type Firmware = AvalonStockFirmware;
@@ -1542,6 +1571,43 @@ mod tests {
     }
 
     #[test]
+    fn set_auth_replaces_factory_web_login() {
+        let mut miner =
+            AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        assert_eq!(miner.auth.username(), "admin");
+        assert_eq!(miner.auth.password(), "admin");
+
+        miner.set_auth(MinerAuth::new("admin", "changed-secret"));
+        assert_eq!(miner.auth.username(), "admin");
+        assert_eq!(miner.auth.password(), "changed-secret");
+    }
+
+    #[tokio::test]
+    async fn set_pools_requires_web_login() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let mut miner =
+            AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        miner.set_auth(MinerAuth::new("", ""));
+        let Err(error) = miner
+            .set_pools_config(vec![PoolGroupConfig {
+                name: "default".to_string(),
+                quota: 1,
+                pools: vec![PoolConfig {
+                    url: "stratum+tcp://192.0.2.1:3333".to_string().into(),
+                    username: "worker".to_string(),
+                    password: "x".to_string(),
+                }],
+            }])
+            .await
+        else {
+            anyhow::bail!("expected missing web login to fail before connecting");
+        };
+        assert!(error.to_string().contains("set_auth"));
+        Ok(())
+    }
+
+    #[test]
     fn setpool_success_response_is_accepted() -> anyhow::Result<()> {
         let data: Value = serde_json::from_str(SETPOOL_COMMAND)?;
         let msg = data
@@ -1570,10 +1636,23 @@ mod tests {
             "Set {ack}=1 to acknowledge this live Avalon write"
         );
         let ip = std::env::var("MINER_IP")?;
-        Ok(AvalonQMiner::new(
-            ip.parse()?,
-            AvalonMinerModel::AvalonHomeQ,
-        ))
+        let raw = std::env::var("AVALON_MODEL")?;
+        let model = AvalonMinerModel::from_str(raw.trim())
+            .unwrap_or_else(|_| AvalonMinerModel::Unknown(raw.clone()));
+        anyhow::ensure!(
+            matches!(model, AvalonMinerModel::AvalonHomeQ),
+            "AVALON_MODEL '{raw}' is not Q. A-series miners use the avalon_a live tests"
+        );
+        let mut miner = AvalonQMiner::new(ip.parse()?, model);
+        match (
+            std::env::var("AVALON_WEB_USER"),
+            std::env::var("AVALON_WEB_PASS"),
+        ) {
+            (Ok(user), Ok(pass)) => miner.set_auth(MinerAuth::new(user, pass)),
+            (Err(_), Err(_)) => {}
+            _ => anyhow::bail!("Set both AVALON_WEB_USER and AVALON_WEB_PASS, or neither"),
+        }
+        Ok(miner)
     }
 
     #[tokio::test]
