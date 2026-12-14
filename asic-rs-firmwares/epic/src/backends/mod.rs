@@ -71,6 +71,41 @@ mod tests {
     };
 
     #[test]
+    fn active_pool_uses_configured_scheme_for_matching_endpoint() {
+        for version in [None, Some(Version::new(1, 30, 3))] {
+            let miner = PowerPlay::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19XP, version);
+            for (current_pool, expected) in [
+                ("pool.example:1300", "stratum+ssl://pool.example:1300"),
+                (
+                    "stratum+tcp://pool.example:1300",
+                    "stratum+tcp://pool.example:1300",
+                ),
+                ("other.example:1300", "stratum+tcp://other.example:1300"),
+            ] {
+                let data = HashMap::from([(
+                    DataField::Pools,
+                    json!({
+                        "Stratum": {
+                            "Config Id": 1,
+                            "Current Pool": current_pool,
+                            "IsPoolConnected": true,
+                        },
+                        "StratumConfigs": [
+                            {"pool": "stratum+tcp://pool.example:1300"},
+                            {"pool": "stratum+ssl://pool.example:1300"},
+                        ],
+                    }),
+                )]);
+                let groups = miner.parse_pools(&data);
+                let pool = &groups[0].pools[1];
+                assert_eq!(pool.url.as_ref().unwrap().to_string(), expected);
+                assert_eq!(pool.active, Some(true));
+                assert_eq!(pool.alive, Some(true));
+            }
+        }
+    }
+
+    #[test]
     fn selects_message_sources_by_firmware_version() {
         for (version, uses_history) in [
             (None, false),

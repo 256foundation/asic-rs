@@ -1,6 +1,6 @@
 use std::{collections::HashMap, net::IpAddr, str::FromStr, time::Duration};
 
-use super::shared::{parse_error, releases, web::PowerPlayWebAPI};
+use super::shared::{parse_active_pool_url, parse_error, releases, web::PowerPlayWebAPI};
 use asic_rs_core::{
     config::{
         collector::{ConfigCollector, ConfigExtractor, ConfigField, ConfigLocation},
@@ -159,7 +159,9 @@ impl PowerPlayV1 {
         pool.active = Some(true);
         pool.alive = status.get(alive_key).and_then(Value::as_bool);
         pool.user = status.get(user_key).and_then(Self::parse_pool_user);
-        pool.url = status.get(pool_key).and_then(Self::parse_pool_url);
+        pool.url = status
+            .get(pool_key)
+            .and_then(|url| parse_active_pool_url(url, pool.url.as_ref()));
         pool.accepted_shares = status.get(accepted_key).and_then(Value::as_u64);
         pool.rejected_shares = status.get(rejected_key).and_then(Value::as_u64);
     }

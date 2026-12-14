@@ -1,8 +1,31 @@
-use asic_rs_core::data::message::{MessageSeverity, MinerMessage};
+use asic_rs_core::data::{
+    message::{MessageSeverity, MinerMessage},
+    pool::PoolURL,
+};
 use serde_json::Value;
 
 pub(super) mod releases;
 pub(super) mod web;
+
+pub(super) fn parse_active_pool_url(
+    value: &Value,
+    configured: Option<&PoolURL>,
+) -> Option<PoolURL> {
+    let reported = value.as_str().filter(|url| !url.is_empty())?;
+    let mut url = PoolURL::from(reported.to_owned());
+
+    // PowerPlay may omit the scheme from the active pool status.
+    if !reported.contains("://")
+        && let Some(configured) = configured
+        && url.host.eq_ignore_ascii_case(&configured.host)
+        && url.port == configured.port
+        && url.pubkey == configured.pubkey
+    {
+        url.scheme = configured.scheme.clone();
+    }
+
+    Some(url)
+}
 
 pub(super) fn parse_error(error: &Value) -> Option<MinerMessage> {
     let (timestamp, message) = match error.as_object() {
