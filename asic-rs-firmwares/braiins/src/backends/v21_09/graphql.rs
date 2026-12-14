@@ -444,7 +444,7 @@ impl GraphQLClient for BraiinsGraphQLAPI {
 
 #[async_trait]
 impl APIClient for BraiinsGraphQLAPI {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         match command {
             MinerCommand::GraphQL { command } => {
                 self.send_graphql_command(command, true, None).await

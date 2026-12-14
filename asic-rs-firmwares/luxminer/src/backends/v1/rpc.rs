@@ -392,7 +392,7 @@ impl LUXMinerRPCAPI {
 
 #[async_trait]
 impl APIClient for LUXMinerRPCAPI {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         match command {
             MinerCommand::RPC {
                 command,

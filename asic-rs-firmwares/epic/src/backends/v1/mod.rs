@@ -300,7 +300,7 @@ impl PowerPlayV1 {
 
 #[async_trait]
 impl APIClient for PowerPlayV1 {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         match command {
             MinerCommand::WebAPI { .. } => self.web.get_api_result(command).await,
             _ => Err(anyhow::anyhow!(
@@ -2320,7 +2320,7 @@ mod tests {
 
     #[async_trait]
     impl APIClient for SummaryClient {
-        async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+        async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
             assert_eq!(
                 command,
                 &MinerCommand::WebAPI {

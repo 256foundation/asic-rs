@@ -20,13 +20,14 @@ from .config import (
 )
 from .factory import MinerFactory
 from .listener import MinerListener
-from .miner import Miner
+from .miner import Miner, MinerCommand
 from .data import OperatingState, TuningTarget
 
 __all__ = [
     "FanConfig",
     "FanMode",
     "Miner",
+    "MinerCommand",
     "MinerFactory",
     "MinerListener",
     "Pool",

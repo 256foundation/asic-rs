@@ -552,7 +552,7 @@ mod collection_report_tests {
 
     #[async_trait]
     impl APIClient for TestMiner {
-        async fn get_api_result(&self, _command: &MinerCommand) -> anyhow::Result<Value> {
+        async fn get_api_result(&self, _command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
             anyhow::bail!("test client should be supplied separately")
         }
     }

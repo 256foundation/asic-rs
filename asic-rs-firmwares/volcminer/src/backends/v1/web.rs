@@ -331,7 +331,7 @@ impl VolcMinerWebAPI {
 
 #[async_trait]
 impl APIClient for VolcMinerWebAPI {
-    async fn get_api_result(&self, command: &MinerCommand) -> Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> Result<Value> {
         match command {
             MinerCommand::WebAPI {
                 command,

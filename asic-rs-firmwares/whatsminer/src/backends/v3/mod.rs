@@ -80,7 +80,7 @@ fn is_v3_command(command: &str) -> bool {
 
 #[async_trait]
 impl APIClient for WhatsMinerV3 {
-    async fn get_api_result(&self, cmd: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, cmd: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         match cmd {
             MinerCommand::RPC { command, .. } if is_v3_command(command) => {
                 self.rpc.get_api_result(cmd).await

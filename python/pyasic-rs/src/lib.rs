@@ -1,5 +1,6 @@
 use pyo3::prelude::*;
 
+mod command;
 mod factory;
 mod listener;
 mod miner;
@@ -47,6 +48,8 @@ mod asic_rs {
     #[pymodule_export]
     use asic_rs_core::data::miner::MiningMode;
 
+    #[pymodule_export]
+    use super::command::PyMinerCommand as MinerCommand;
     #[pymodule_export]
     use super::factory::MinerFactory;
     #[pymodule_export]

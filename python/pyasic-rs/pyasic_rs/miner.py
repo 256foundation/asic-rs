@@ -4,6 +4,6 @@
 are awaitable and mirror the Rust miner traits.
 """
 
-from pyasic_rs.asic_rs import Miner
+from pyasic_rs.asic_rs import Miner, MinerCommand
 
-__all__ = ["Miner"]
+__all__ = ["Miner", "MinerCommand"]

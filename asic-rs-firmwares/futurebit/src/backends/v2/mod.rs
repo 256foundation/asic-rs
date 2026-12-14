@@ -72,7 +72,7 @@ fn is_zero_mac(mac: &MacAddr) -> bool {
 
 #[async_trait]
 impl APIClient for ApolloV2 {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         match command {
             MinerCommand::GraphQL { .. } => self.graphql.get_api_result(command).await,
             _ => Err(anyhow::anyhow!(

@@ -205,14 +205,14 @@ pub async fn write_all_with_timeout(
 }
 
 #[tracing::instrument(level = "debug")]
-pub async fn send_rpc_command(ip: &IpAddr, command: &'static str) -> Option<serde_json::Value> {
+pub async fn send_rpc_command(ip: &IpAddr, command: &str) -> Option<serde_json::Value> {
     send_rpc_command_on_port(ip, command, 4028).await
 }
 
 #[tracing::instrument(level = "debug", fields(port))]
 pub async fn send_rpc_command_on_port(
     ip: &IpAddr,
-    command: &'static str,
+    command: &str,
     port: u16,
 ) -> Option<serde_json::Value> {
     let response = {
@@ -221,7 +221,7 @@ pub async fn send_rpc_command_on_port(
             .map_err(|error| tracing::debug!(%error, "failed to connect to {ip}:{port} rpc"))
             .ok()?;
 
-        let command = format!("{{\"command\":\"{command}\"}}");
+        let command = serde_json::json!({ "command": command }).to_string();
         if let Err(err) =
             write_all_with_timeout(&mut stream, command.as_bytes(), DEFAULT_RPC_TIMEOUT).await
         {

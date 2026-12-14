@@ -435,7 +435,7 @@ impl<
 
 #[async_trait]
 pub trait APIClient: Send + Sync {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value>;
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value>;
 }
 
 #[async_trait]
