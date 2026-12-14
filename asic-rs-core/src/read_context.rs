@@ -123,7 +123,7 @@ impl<'a> ReadContext<'a> {
 /// No Debug implementation: command responses can contain configuration secrets.
 struct ResponseCache<'a> {
     client: &'a dyn APIClient,
-    entries: Mutex<HashMap<MinerCommand, Arc<OnceCell<Value>>>>,
+    entries: Mutex<HashMap<MinerCommand<String>, Arc<OnceCell<Value>>>>,
 }
 
 impl<'a> ResponseCache<'a> {
@@ -137,10 +137,10 @@ impl<'a> ResponseCache<'a> {
 
 #[async_trait]
 impl APIClient for ResponseCache<'_> {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         let entry = {
             let mut entries = self.entries.lock().await;
-            Arc::clone(entries.entry(command.clone()).or_default())
+            Arc::clone(entries.entry(command.clone().into_owned()).or_default())
         };
         let response = entry
             .get_or_try_init(|| self.client.get_api_result(command))

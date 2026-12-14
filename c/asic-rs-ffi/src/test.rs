@@ -56,7 +56,7 @@ impl CollectConfigs for TestMiner {
 }
 #[async_trait]
 impl APIClient for TestMiner {
-    async fn get_api_result(&self, _: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, _: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         anyhow::bail!("test backend has no network")
     }
 }

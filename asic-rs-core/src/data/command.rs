@@ -11,25 +11,59 @@ pub enum DiscoveryCommand {
     Web { command: &'static str, port: u16 },
 }
 
+/// Command routed through a miner's firmware API.
+///
+/// Telemetry commands use static names by default. On-demand callers can borrow
+/// a runtime string instead, while caches can own the command name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum MinerCommand {
+pub enum MinerCommand<S = &'static str> {
     RPC {
-        command: &'static str,
+        command: S,
         parameters: Option<Value>,
     },
     GRPC {
-        command: &'static str,
+        command: S,
     },
     WebAPI {
-        command: &'static str,
+        command: S,
         parameters: Option<Value>,
     },
     GraphQL {
-        command: &'static str,
+        command: S,
     },
     SSH {
-        command: &'static str,
+        command: S,
     },
+}
+
+impl MinerCommand<&str> {
+    pub(crate) fn into_owned(self) -> MinerCommand<String> {
+        match self {
+            Self::RPC {
+                command,
+                parameters,
+            } => MinerCommand::RPC {
+                command: command.to_owned(),
+                parameters,
+            },
+            Self::GRPC { command } => MinerCommand::GRPC {
+                command: command.to_owned(),
+            },
+            Self::WebAPI {
+                command,
+                parameters,
+            } => MinerCommand::WebAPI {
+                command: command.to_owned(),
+                parameters,
+            },
+            Self::GraphQL { command } => MinerCommand::GraphQL {
+                command: command.to_owned(),
+            },
+            Self::SSH { command } => MinerCommand::SSH {
+                command: command.to_owned(),
+            },
+        }
+    }
 }
 
 #[derive(Debug)]

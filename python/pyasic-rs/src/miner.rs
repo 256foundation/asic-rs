@@ -1,6 +1,9 @@
 use std::{net::IpAddr, path::PathBuf, sync::Arc, time::Duration};
 
-use super::typing::{PyAwaitable, future_into_py};
+use super::{
+    command::{JsonValue, PyMinerCommand},
+    typing::{PyAwaitable, future_into_py},
+};
 use asic_rs_core::data::collector::DataField;
 use asic_rs_core::{
     config::{
@@ -63,6 +66,18 @@ impl Miner {
             .get_mut()
             .set_auth(auth);
         Ok(())
+    }
+
+    fn execute_command(
+        &self,
+        py: Python<'_>,
+        command: PyMinerCommand,
+    ) -> PyResult<PyAwaitable<JsonValue>> {
+        let inner = Arc::clone(&self.inner);
+        future_into_py(py, async move {
+            let miner = inner.read().await;
+            command.send(miner.as_ref()).await
+        })
     }
 }
 
@@ -308,6 +323,60 @@ impl Miner {
     /// if the miner handle is already shared by an active async operation.
     pub fn set_token(&mut self, token: String) -> PyResult<()> {
         self.apply_auth(MinerAuth::from_token(token))
+    }
+
+    /// Send a firmware-specific API command and return the decoded JSON response.
+    ///
+    /// The miner's firmware determines which command variants are available.
+    pub fn send_command(
+        &self,
+        py: Python<'_>,
+        command: PyRef<'_, PyMinerCommand>,
+    ) -> PyResult<PyAwaitable<JsonValue>> {
+        self.execute_command(py, command.clone())
+    }
+
+    /// Send an RPC command by name with optional JSON-serializable parameters.
+    #[pyo3(signature = (command, parameters=None))]
+    pub fn send_rpc_command(
+        &self,
+        py: Python<'_>,
+        command: String,
+        parameters: Option<JsonValue>,
+    ) -> PyResult<PyAwaitable<JsonValue>> {
+        self.execute_command(
+            py,
+            PyMinerCommand::Rpc {
+                command,
+                parameters,
+            },
+        )
+    }
+
+    /// Send an HTTP GET command to a firmware-relative route.
+    #[pyo3(signature = (command, parameters=None))]
+    pub fn send_web_command(
+        &self,
+        py: Python<'_>,
+        command: String,
+        parameters: Option<JsonValue>,
+    ) -> PyResult<PyAwaitable<JsonValue>> {
+        self.execute_command(
+            py,
+            PyMinerCommand::WebAPI {
+                command,
+                parameters,
+            },
+        )
+    }
+
+    /// Send a GraphQL query string.
+    pub fn send_graphql_command(
+        &self,
+        py: Python<'_>,
+        command: String,
+    ) -> PyResult<PyAwaitable<JsonValue>> {
+        self.execute_command(py, PyMinerCommand::GraphQL { command })
     }
 
     // Data functions

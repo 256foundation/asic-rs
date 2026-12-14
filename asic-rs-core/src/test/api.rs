@@ -11,8 +11,9 @@ pub struct MockAPIClient {
 
 #[async_trait]
 impl APIClient for MockAPIClient {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
-        if let Some(result) = self.results.get(command) {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
+        let results: &HashMap<MinerCommand<&str>, Value> = &self.results;
+        if let Some(result) = results.get(command) {
             Ok(result.clone())
         } else {
             Err(anyhow::anyhow!("Command not found"))

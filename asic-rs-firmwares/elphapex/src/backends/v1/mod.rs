@@ -166,7 +166,7 @@ impl Validate for ElphapexV1 {
 
 #[async_trait]
 impl APIClient for ElphapexV1 {
-    async fn get_api_result(&self, command: &MinerCommand) -> Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> Result<Value> {
         match command {
             MinerCommand::WebAPI { .. } => self.web.get_api_result(command).await,
             _ => Err(anyhow::anyhow!(

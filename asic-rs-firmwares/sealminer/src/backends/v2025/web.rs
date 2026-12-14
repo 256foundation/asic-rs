@@ -84,7 +84,7 @@ impl SealMinerWebAPI {
 
 #[async_trait]
 impl APIClient for SealMinerWebAPI {
-    async fn get_api_result(&self, command: &MinerCommand) -> anyhow::Result<Value> {
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
         match command {
             MinerCommand::WebAPI {
                 command,

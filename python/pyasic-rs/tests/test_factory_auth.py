@@ -12,7 +12,7 @@ from urllib.request import parse_http_list, parse_keqv_list
 
 import pytest
 
-from pyasic_rs import MinerFactory
+from pyasic_rs import MinerCommand, MinerFactory
 from pyasic_rs.data import DataField, FieldCollectionStatus
 
 
@@ -28,6 +28,21 @@ def test_invalid_discovery_auth_preserves_factory() -> None:
     assert factory.with_firmware_discovery_auth("AntMiner Stock", "root", "custom-password") is factory
 
 
+def test_miner_command_variants() -> None:
+    parameters = {"new_api": True, "values": [None, 2**64 - 1]}
+    rpc = MinerCommand.RPC("summary", parameters)
+    assert isinstance(rpc, MinerCommand)
+    assert rpc.command == "summary"
+    assert rpc.parameters == parameters
+    assert rpc == MinerCommand.RPC("summary", parameters)
+    assert MinerCommand.WebAPI("get_system_info").parameters is None
+    assert MinerCommand.GraphQL("{ status }").command == "{ status }"
+    assert MinerCommand.GRPC("GetStatus").command == "GetStatus"
+    assert MinerCommand.SSH("uptime").command == "uptime"
+    with pytest.raises(TypeError, match="not JSON serializable"):
+        MinerCommand.RPC("summary", object())
+
+
 def test_stock_custom_credentials_discover_and_read_protected_telemetry() -> None:
     # The SDK caches its HTTP client, including proxy configuration.
     subprocess.run([sys.executable, str(Path(__file__).resolve())], check=True, timeout=20)
@@ -37,10 +52,12 @@ def check_stock_custom_credentials() -> None:
     username, password = "operator", "custom&password=+"
     realm, nonce = "antMiner Configuration", "factory-auth-regression"
     authenticated_paths: list[str] = []
+    manual_path = "/cgi-bin/custom_status.cgi"
     payloads = {
         "/cgi-bin/miner_type.cgi": {"miner_type": "Antminer S21"},
         "/cgi-bin/summary.cgi": {"INFO": {"CompileTime": "Fri Jul 7 11:39:06 CST 2023"}},
         "/cgi-bin/get_system_info.cgi": {"macaddr": "00:11:22:33:44:55"},
+        manual_path: {"status": [True, None, {"value": 2**64 - 1, "unit": "°C"}]},
     }
 
     class Handler(BaseHTTPRequestHandler):
@@ -126,6 +143,18 @@ def check_stock_custom_credentials() -> None:
         assert checked.field_status[DataField.Mac] == FieldCollectionStatus.Extracted
         assert checked.successful_commands == 1
         assert checked.failed_commands == 0
+
+        command = manual_path.removeprefix("/cgi-bin/").removesuffix(".cgi")
+        response = await asyncio.wait_for(miner.send_command(MinerCommand.WebAPI(command)), 5)
+        assert response == payloads[manual_path]
+        assert await asyncio.wait_for(miner.send_web_command(command), 5) == response
+        with pytest.raises(RuntimeError, match="Unsupported command type"):
+            await miner.send_command(MinerCommand.GraphQL("{ status }"))
+        with pytest.raises(RuntimeError, match="Unsupported command type"):
+            await miner.send_graphql_command("{ status }")
+        with pytest.raises(TypeError, match="not JSON serializable"):
+            await miner.send_web_command(command, parameters=object())
+
         assert set(authenticated_paths) == set(payloads)
 
     try:
