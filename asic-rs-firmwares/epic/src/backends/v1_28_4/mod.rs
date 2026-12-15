@@ -43,12 +43,12 @@ use crate::firmware::EPicFirmware;
 
 pub(crate) const MIN_VERSION: Version = Version::new(1, 28, 4);
 
-fn error_history_array<'a>(response: &'a Value, _key: Option<&str>) -> Option<&'a Value> {
+fn active_error_array<'a>(response: &'a Value, _key: Option<&str>) -> Option<&'a Value> {
     // Older PowerPlay firmware can return an HTTP success with an invalid URL error object.
     response.is_array().then_some(response)
 }
 
-/// EPIC firmware 1.28.4 and newer, with error history and a summary fallback.
+/// EPIC firmware 1.28.4 and newer, with active errors and a summary fallback.
 #[derive(Debug)]
 pub struct PowerPlayV1284 {
     ip: IpAddr,
@@ -454,8 +454,8 @@ impl GetDataLocations for PowerPlayV1284 {
             command: "summary",
             parameters: None,
         };
-        const WEB_ERROR_HISTORY: MinerCommand = MinerCommand::WebAPI {
-            command: "errors/history",
+        const WEB_ACTIVE_ERRORS: MinerCommand = MinerCommand::WebAPI {
+            command: "errors/active",
             parameters: None,
         };
         const WEB_NETWORK: MinerCommand = MinerCommand::WebAPI {
@@ -735,12 +735,12 @@ impl GetDataLocations for PowerPlayV1284 {
                         tag: Some("last_error"),
                     },
                 ),
-                // The collector merges in source order. A valid history array,
+                // The collector merges in source order. A valid active error array,
                 // including an empty one, replaces the summary object.
                 (
-                    WEB_ERROR_HISTORY,
+                    WEB_ACTIVE_ERRORS,
                     DataExtractor {
-                        func: error_history_array,
+                        func: active_error_array,
                         key: None,
                         tag: None,
                     },
@@ -1385,8 +1385,8 @@ impl GetMessages for PowerPlayV1284 {
         let Some(data) = data.get(&DataField::Messages) else {
             return Vec::new();
         };
-        if let Some(history) = data.as_array() {
-            return history.iter().filter_map(parse_error).collect();
+        if let Some(active_errors) = data.as_array() {
+            return active_errors.iter().filter_map(parse_error).collect();
         }
 
         data.get("last_error")

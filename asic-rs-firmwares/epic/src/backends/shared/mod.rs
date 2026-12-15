@@ -51,7 +51,7 @@ pub(super) fn parse_error(error: &Value) -> Option<MinerMessage> {
     ))
 }
 
-/// Format a miner error from the summary or an error history entry.
+/// Format a miner error from the summary or the active error list.
 fn format_error(error: &Value) -> Option<String> {
     match error {
         Value::Null => None,
