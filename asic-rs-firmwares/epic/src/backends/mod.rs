@@ -65,8 +65,8 @@ mod tests {
         command: "summary",
         parameters: None,
     };
-    const HISTORY: MinerCommand = MinerCommand::WebAPI {
-        command: "errors/history",
+    const ACTIVE_ERRORS: MinerCommand = MinerCommand::WebAPI {
+        command: "errors/active",
         parameters: None,
     };
 
@@ -107,7 +107,7 @@ mod tests {
 
     #[test]
     fn selects_message_sources_by_firmware_version() {
-        for (version, uses_history) in [
+        for (version, uses_active_errors) in [
             (None, false),
             (Some(Version::new(1, 22, 5)), false),
             (Some(Version::new(1, 28, 3)), false),
@@ -118,16 +118,19 @@ mod tests {
             (Some(Version::new(1, 40, 0)), true),
             (Some(Version::new(2, 0, 0)), true),
         ] {
-            assert_eq!(PowerPlayV1284::validate(version.as_ref()), uses_history);
-            assert_eq!(PowerPlayV1::validate(version.as_ref()), !uses_history);
+            assert_eq!(
+                PowerPlayV1284::validate(version.as_ref()),
+                uses_active_errors
+            );
+            assert_eq!(PowerPlayV1::validate(version.as_ref()), !uses_active_errors);
             let miner = PowerPlay::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19XP, version);
             let commands: Vec<_> = miner
                 .get_locations(DataField::Messages)
                 .into_iter()
                 .map(|(command, _)| command)
                 .collect();
-            let expected = if uses_history {
-                vec![SUMMARY, HISTORY]
+            let expected = if uses_active_errors {
+                vec![SUMMARY, ACTIVE_ERRORS]
             } else {
                 vec![SUMMARY]
             };
@@ -140,26 +143,26 @@ mod tests {
         use asic_rs_core::traits::miner::GetMessages;
 
         let legacy = PowerPlayV1::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19XP);
-        let history = PowerPlayV1284::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19XP);
+        let newer = PowerPlayV1284::new(IpAddr::from([127, 0, 0, 1]), AntMinerModel::S19XP);
         let summary_data = HashMap::from([(
             DataField::Messages,
             json!({ "Status": { "Last Error": "legacy error" } }),
         )]);
-        let history_data = HashMap::from([(
+        let active_data = HashMap::from([(
             DataField::Messages,
-            json!([{ "NoSolutions": "history error" }]),
+            json!([{ "NoSolutions": "active error" }]),
         )]);
 
         assert_eq!(
             legacy.parse_messages(&summary_data)[0].message,
             "legacy error"
         );
-        assert!(legacy.parse_messages(&history_data).is_empty());
+        assert!(legacy.parse_messages(&active_data).is_empty());
         assert_eq!(
-            history.parse_messages(&history_data)[0].message,
-            "history error"
+            newer.parse_messages(&active_data)[0].message,
+            "active error"
         );
-        let messages = history.parse_messages(&summary_data);
+        let messages = newer.parse_messages(&summary_data);
         assert_eq!(messages[0].message, "legacy error");
         assert_eq!(messages[0].timestamp, 0);
     }
@@ -189,7 +192,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn newer_firmware_collects_history_in_order_with_repeats() {
+    async fn newer_firmware_collects_active_errors_in_order_with_repeats() {
         let miner = PowerPlay::new(
             IpAddr::from([127, 0, 0, 1]),
             AntMinerModel::S19XP,
@@ -197,14 +200,11 @@ mod tests {
         );
         let client = MockAPIClient::new(HashMap::from([
             (
-                HISTORY,
+                ACTIVE_ERRORS,
                 json!([
-                    { "ShutdownTempReached": "shutdown", "occurred_at": 1_793_363_696_u64 },
-                    { "ShutdownTempReached": "shutdown", "occurred_at": 1_793_363_695_u64 },
-                    { "NoSolutions": "missing occurrence time" },
-                    { "NoSolutions": "null occurrence time", "occurred_at": null },
-                    { "NoSolutions": "out-of-range occurrence time", "occurred_at": 4_294_967_296_u64 },
-                    { "occurred_at": 1_793_363_695_u64 }
+                    { "ShutdownTempReached": "shutdown" },
+                    "NoSolutions",
+                    { "ShutdownTempReached": "shutdown" }
                 ]),
             ),
             (
@@ -227,13 +227,7 @@ mod tests {
                 .iter()
                 .map(|message| (message.timestamp, message.message.as_str()))
                 .collect::<Vec<_>>(),
-            [
-                (1_793_363_696, "shutdown"),
-                (1_793_363_695, "shutdown"),
-                (0, "missing occurrence time"),
-                (0, "null occurrence time"),
-                (0, "out-of-range occurrence time"),
-            ]
+            [(0, "shutdown"), (0, "NoSolutions"), (0, "shutdown")]
         );
         assert!(
             messages
@@ -243,21 +237,21 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn newer_firmware_falls_back_when_history_is_unavailable() {
+    async fn newer_firmware_falls_back_when_active_errors_are_unavailable() {
         let miner = PowerPlay::new(
             IpAddr::from([127, 0, 0, 1]),
             AntMinerModel::S19XP,
             Some(Version::new(1, 28, 4)),
         );
-        let missing_endpoint = json!({ "result": false, "error": "invalid url: /errors/history" });
-        let legacy_history = json!([{ "NoSolutions": "legacy history error" }]);
+        let missing_endpoint = json!({ "result": false, "error": "invalid url: /errors/active" });
+        let active_errors = json!([{ "NoSolutions": "active error" }]);
         let summary = json!({ "Status": { "Last Error": "legacy summary error" } });
 
-        for (history, summary, expected, status) in [
+        for (active, summary, expected, status) in [
             (
-                Some(legacy_history),
+                Some(active_errors),
                 Some(summary.clone()),
-                Some("legacy history error"),
+                Some("active error"),
                 FieldCollectionStatus::Extracted,
             ),
             (
@@ -286,7 +280,7 @@ mod tests {
             ),
             (None, None, None, FieldCollectionStatus::Failed),
         ] {
-            let responses: HashMap<_, _> = [(HISTORY, history), (SUMMARY, summary)]
+            let responses: HashMap<_, _> = [(ACTIVE_ERRORS, active), (SUMMARY, summary)]
                 .into_iter()
                 .filter_map(|(command, value)| value.map(|value| (command, value)))
                 .collect();
