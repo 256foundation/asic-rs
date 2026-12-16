@@ -708,6 +708,23 @@ func (m *Miner) ChangePassword(password string) (bool, error) {
 	})
 }
 
+// PrepareFirmware validates a local firmware image without uploading it.
+func (m *Miner) PrepareFirmware(path string) (*FirmwareImage, error) {
+	cs, err := cString(path)
+	if err != nil {
+		return nil, err
+	}
+	defer freeGoCString(cs)
+	var image FirmwareImage
+	err = m.withLive(func(ptr *C.AsicMiner) error {
+		return takeJSON(C.asic_rs_miner_prepare_firmware_json(ptr, cs), &image)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &image, nil
+}
+
 // UpgradeFirmware uploads and applies a firmware image from a local file path.
 func (m *Miner) UpgradeFirmware(path string) (bool, error) {
 	cs, err := cString(path)

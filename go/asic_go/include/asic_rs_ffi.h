@@ -624,6 +624,15 @@ char *asic_rs_miner_read_logs(const struct AsicMiner *miner);
 // `miner` must be a live handle; `password` must be a valid C string.
 int32_t asic_rs_miner_change_password(struct AsicMiner *miner, const char *password);
 
+// Validate a local firmware image without uploading it.
+//
+// Returns JSON `{"filename":...,"bytes":...}` where `bytes` is standard
+// base64. Free with [`asic_rs_free_string`].
+//
+// # Safety
+// `miner` must be a live handle; `path` must be a valid C string.
+char *asic_rs_miner_prepare_firmware_json(const struct AsicMiner *miner, const char *path);
+
 // Upgrade firmware from a local file path. Returns 1/0/-1.
 //
 // # Safety

@@ -236,6 +236,16 @@ func TestMinerCommandJSON(t *testing.T) {
 	}
 }
 
+func TestFirmwareImageUnmarshal(t *testing.T) {
+	var image FirmwareImage
+	if err := json.Unmarshal([]byte(`{"filename":"image.bin","bytes":"YWJj"}`), &image); err != nil {
+		t.Fatal(err)
+	}
+	if image.Filename != "image.bin" || string(image.Bytes) != "abc" {
+		t.Fatalf("got %+v", image)
+	}
+}
+
 func TestFanConfigJSON(t *testing.T) {
 	cfg := NewFanConfigManual(80)
 	b, err := json.Marshal(cfg)

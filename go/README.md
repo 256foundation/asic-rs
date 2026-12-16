@@ -56,8 +56,8 @@ the package source (`${SRCDIR}/lib`) and set an rpath on macOS/Linux.
 matching Rust `Ok(None)` and Python `None`. Check `Supports()` before optional
 control and config calls.
 
-Streaming scans, `MinerListener`, and `prepare_firmware` are not wrapped yet;
-use `Scan()` / `GetMiner`. `GetOperatingState` is wrapped.
+Streaming scans and `MinerListener` are not wrapped yet; use `Scan()` /
+`GetMiner`. `GetOperatingState` is wrapped.
 
 ## Firmware cache
 

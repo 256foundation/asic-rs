@@ -768,6 +768,12 @@ type FirmwareStats struct {
 	Firmware        json.RawMessage `json:"firmware"`
 }
 
+// FirmwareImage is a local firmware payload ready for upgrade.
+type FirmwareImage struct {
+	Filename string `json:"filename"`
+	Bytes    []byte `json:"bytes"`
+}
+
 // RestoreStockOSResult reports acceptance of a stock-OS restore request.
 // A non-nil RebootAfterSeconds is the firmware's expected reboot delay.
 type RestoreStockOSResult struct {

@@ -18,6 +18,7 @@ use asic_rs::core::data::firmware::{
 use asic_rs::core::data::miner::CheckedMinerData;
 use asic_rs::core::traits::auth::MinerAuth;
 use asic_rs::core::traits::miner::Miner as MinerTrait;
+use base64::Engine;
 use measurements::Power;
 use serde::Serialize;
 use serde_json::json;
@@ -142,6 +143,13 @@ fn miner_command_borrowed(command: &MinerCommand<String>) -> MinerCommand<&str> 
             command: command.as_str(),
         },
     }
+}
+
+fn firmware_image_json(image: &FirmwareImage) -> serde_json::Value {
+    json!({
+        "filename": image.filename,
+        "bytes": base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+    })
 }
 
 fn firmware_stats_json(stats: &FirmwareStats) -> serde_json::Value {
@@ -1298,6 +1306,35 @@ pub unsafe extern "C" fn asic_rs_miner_change_password(
     })
 }
 
+/// Validate a local firmware image without uploading it.
+///
+/// Returns JSON `{"filename":...,"bytes":...}` where `bytes` is standard
+/// base64. Free with [`asic_rs_free_string`].
+///
+/// # Safety
+/// `miner` must be a live handle; `path` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_prepare_firmware_json(
+    miner: *const AsicMiner,
+    path: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let path = match cstr_to_str(path) {
+            Ok(s) => s.to_string(),
+            Err(e) => {
+                set_error(e);
+                return ptr::null_mut();
+            }
+        };
+        miner_json(miner, |m| {
+            let image =
+                block_on(FirmwareImage::from_file_async(&path))?.map_err(|e| e.to_string())?;
+            let prepared = block_on(m.prepare_firmware(image))?.map_err(|e| e.to_string())?;
+            Ok(firmware_image_json(&prepared))
+        })
+    })
+}
+
 /// Upgrade firmware from a local file path. Returns 1/0/-1.
 ///
 /// # Safety
@@ -1340,7 +1377,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::{error::asic_rs_last_error, test::TestMiner};
-    use std::ffi::CStr;
+    use std::ffi::{CStr, CString};
 
     #[test]
     fn get_data_checked_errors_when_no_fields_are_extracted() {
@@ -1385,6 +1422,36 @@ mod tests {
             assert!(asic_rs_miner_send_command_json(miner, unknown.as_ptr()).is_null());
             asic_rs_miner_free(miner);
         }
+    }
+
+    #[test]
+    fn prepare_firmware_returns_base64_image_bytes() {
+        let dir = std::env::temp_dir().join(format!("asic-rs-ffi-prepare-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("image.bin");
+        std::fs::write(&path, b"abc").unwrap();
+        let miner = Box::into_raw(Box::new(AsicMiner::new(Box::new(TestMiner))));
+        unsafe {
+            let c_path = CString::new(path.to_str().unwrap()).unwrap();
+            let raw = asic_rs_miner_prepare_firmware_json(miner, c_path.as_ptr());
+            assert!(!raw.is_null());
+            let value: serde_json::Value =
+                serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap();
+            assert_eq!(value["filename"], "image.bin");
+            assert_eq!(value["bytes"], "YWJj");
+            crate::error::asic_rs_free_string(raw);
+
+            let missing = c"/no/such/asic-rs-firmware.bin";
+            assert!(asic_rs_miner_prepare_firmware_json(miner, missing.as_ptr()).is_null());
+            assert!(
+                CStr::from_ptr(asic_rs_last_error())
+                    .to_str()
+                    .unwrap()
+                    .contains("Failed to open firmware file")
+            );
+            asic_rs_miner_free(miner);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

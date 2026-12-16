@@ -209,7 +209,8 @@ still valid for the existing miner handle.
 `prepare_firmware(...)` is read-only. It validates backend-specific containers
 and may query miner metadata to select a compatible payload, but it never starts
 an upload. The returned `FirmwareImage` contains the filename and bytes that an
-upgrade would use.
+upgrade would use. Go exposes this as `PrepareFirmware(path)` returning
+`Filename` and `Bytes`.
 
 Use `auto_upgrade_firmware()` whenever `supports_auto_upgrade_firmware` is enabled.
 The backend handles the download and upload or delegates to the miner's
