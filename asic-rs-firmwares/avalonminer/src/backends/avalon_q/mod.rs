@@ -44,6 +44,7 @@ pub struct AvalonQMiner {
     ip: IpAddr,
     rpc: AvalonMinerRPCAPI,
     device_info: DeviceInfo,
+    auth: MinerAuth,
 }
 
 impl AvalonQMiner {
@@ -56,18 +57,8 @@ impl AvalonQMiner {
                 AvalonStockFirmware::default(),
                 HashAlgorithm::SHA256,
             ),
+            auth: Self::default_auth(),
         }
-    }
-
-    /// Reboot the miner
-    pub async fn reboot(&self) -> anyhow::Result<bool> {
-        let data = self.rpc.send_command("restart", false, None).await?;
-
-        if let Some(status) = data.get("STATUS").and_then(|s| s.as_str()) {
-            return Ok(status == "RESTART");
-        }
-
-        Ok(false)
     }
 }
 
@@ -163,18 +154,21 @@ impl Resume for AvalonQMiner {
 }
 
 impl ChangePassword for AvalonQMiner {
+    // [unsupported(supports_change_password)]: The Avalon Q command list has no web-password command.
     fn supports_change_password(&self) -> bool {
         false
     }
 }
 
 impl ReadLogs for AvalonQMiner {
+    // [unsupported(supports_read_logs)]: The Avalon Q command list has no log-read command.
     fn supports_read_logs(&self) -> bool {
         false
     }
 }
 
 impl FactoryReset for AvalonQMiner {
+    // [unsupported(supports_factory_reset)]: The Avalon Q command list has no factory-restore command.
     fn supports_factory_reset(&self) -> bool {
         false
     }
@@ -185,29 +179,10 @@ impl RestartMining for AvalonQMiner {
 }
 impl RestoreStockOs for AvalonQMiner {}
 
-#[async_trait]
 impl SetFaultLight for AvalonQMiner {
-    async fn set_fault_light(&self, fault: bool) -> anyhow::Result<bool> {
-        let command = if fault { "1-1" } else { "1-0" };
-
-        let data = self
-            .rpc
-            .send_command("ascset", false, Some(json!(["0", "led", command])))
-            .await?;
-
-        if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
-            && let Some(msg) = status
-                .first()
-                .and_then(|s| s.get("Msg"))
-                .and_then(|m| m.as_str())
-        {
-            return Ok(msg == "ASC 0 set OK");
-        }
-
-        Err(anyhow::anyhow!("Failed to set fault light to {}", command))
-    }
+    // [unsupported(supports_set_fault_light)]: The Avalon Q command list has no light command. Firmware 25052801_14a19a2 returns `Unknown option: led`. `ledset` is the Nano3s command, not Q's.
     fn supports_set_fault_light(&self) -> bool {
-        true
+        false
     }
 }
 
@@ -264,6 +239,16 @@ impl SupportsPoolsConfig for AvalonQMiner {
                 anyhow::bail!("Avalon Q pool fields cannot contain commas");
             }
         }
+        // Web login comes from set_auth. The factory default is admin/admin.
+        // Nano3 and Nano3s publish this same top-level `setpool` command; they send
+        // it from the A backend because their telemetry path is not the Q parser.
+        // A changed password has to be passed by the caller.
+        if self.auth.token().is_some() || self.auth.username().is_empty() {
+            anyhow::bail!("Avalon Q pool changes need a web username and password; call set_auth");
+        }
+        if self.auth.username().contains(',') || self.auth.password().contains(',') {
+            anyhow::bail!("Avalon Q web login cannot contain commas");
+        }
 
         for (idx, pool) in pools.iter().enumerate() {
             let url = pool.url.to_string();
@@ -273,8 +258,11 @@ impl SupportsPoolsConfig for AvalonQMiner {
                     "setpool",
                     false,
                     Some(json!([format!(
-                        "admin,admin,{idx},{url},{},{}",
-                        pool.username, pool.password
+                        "{},{},{idx},{url},{},{}",
+                        self.auth.username(),
+                        self.auth.password(),
+                        pool.username,
+                        pool.password
                     )])),
                 )
                 .await?;
@@ -302,8 +290,37 @@ impl SupportsPoolsConfig for AvalonQMiner {
 
 #[async_trait]
 impl Restart for AvalonQMiner {
+    async fn restart(&self) -> anyhow::Result<bool> {
+        let result = self
+            .rpc
+            .send_command("ascset", false, Some(json!(["0", "reboot,0"])))
+            .await;
+        match result {
+            Ok(data) => {
+                if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                    && let Some(msg) = status
+                        .first()
+                        .and_then(|s| s.get("Msg"))
+                        .and_then(|m| m.as_str())
+                    && msg == "ASC 0 set OK"
+                {
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            // Reboot often drops the RPC connection after the firmware accepts it.
+            Err(e)
+                if e.to_string().contains("No data received")
+                    || e.to_string().contains("timed out") =>
+            {
+                Ok(true)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     fn supports_restart(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -1120,13 +1137,24 @@ impl SupportsScalingConfig for AvalonQMiner {
 
 #[async_trait]
 impl UpgradeFirmware for AvalonQMiner {
+    // [unsupported(supports_upgrade_firmware)]: Port 4028 has no firmware upload command.
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
 }
 
-impl HasAuth for AvalonQMiner {}
-impl HasDefaultAuth for AvalonQMiner {}
+impl HasDefaultAuth for AvalonQMiner {
+    fn default_auth() -> MinerAuth {
+        // Factory web login in the Avalon Q command reference.
+        MinerAuth::new("admin", "admin")
+    }
+}
+
+impl HasAuth for AvalonQMiner {
+    fn set_auth(&mut self, auth: MinerAuth) {
+        self.auth = auth;
+    }
+}
 
 impl Validate for AvalonQMiner {
     type Firmware = AvalonStockFirmware;
@@ -1217,6 +1245,7 @@ impl SupportsTuningConfig for AvalonQMiner {
 
 #[async_trait]
 impl SupportsFanConfig for AvalonQMiner {
+    // [unsupported(supports_fan_config)]: `ascset 0,fan-spd` can set a ratio, but stats only report live RPM, not the manual or automatic setpoint.
     fn supports_fan_config(&self) -> bool {
         false
     }
@@ -1542,6 +1571,43 @@ mod tests {
     }
 
     #[test]
+    fn set_auth_replaces_factory_web_login() {
+        let mut miner =
+            AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        assert_eq!(miner.auth.username(), "admin");
+        assert_eq!(miner.auth.password(), "admin");
+
+        miner.set_auth(MinerAuth::new("admin", "changed-secret"));
+        assert_eq!(miner.auth.username(), "admin");
+        assert_eq!(miner.auth.password(), "changed-secret");
+    }
+
+    #[tokio::test]
+    async fn set_pools_requires_web_login() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let mut miner =
+            AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        miner.set_auth(MinerAuth::new("", ""));
+        let Err(error) = miner
+            .set_pools_config(vec![PoolGroupConfig {
+                name: "default".to_string(),
+                quota: 1,
+                pools: vec![PoolConfig {
+                    url: "stratum+tcp://192.0.2.1:3333".to_string().into(),
+                    username: "worker".to_string(),
+                    password: "x".to_string(),
+                }],
+            }])
+            .await
+        else {
+            anyhow::bail!("expected missing web login to fail before connecting");
+        };
+        assert!(error.to_string().contains("set_auth"));
+        Ok(())
+    }
+
+    #[test]
     fn setpool_success_response_is_accepted() -> anyhow::Result<()> {
         let data: Value = serde_json::from_str(SETPOOL_COMMAND)?;
         let msg = data
@@ -1554,6 +1620,80 @@ mod tests {
         assert!(msg.contains("pool 0 success set to stratum+tcp://10.100.106.101:4444"));
         assert!(msg.contains("Please reboot miner to make config work."));
         assert!(msg == "ASC 0 set OK" || msg.contains("success set to"));
+        Ok(())
+    }
+
+    #[test]
+    fn fault_light_is_unsupported() {
+        let miner = AvalonQMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::AvalonHomeQ);
+        assert!(!miner.supports_set_fault_light());
+        assert!(!miner.supports_restart_mining());
+    }
+
+    fn live_miner(ack: &str) -> anyhow::Result<AvalonQMiner> {
+        anyhow::ensure!(
+            std::env::var(ack).as_deref() == Ok("1"),
+            "Set {ack}=1 to acknowledge this live Avalon write"
+        );
+        let ip = std::env::var("MINER_IP")?;
+        let raw = std::env::var("AVALON_MODEL")?;
+        let model = AvalonMinerModel::from_str(raw.trim())
+            .unwrap_or_else(|_| AvalonMinerModel::Unknown(raw.clone()));
+        anyhow::ensure!(
+            matches!(model, AvalonMinerModel::AvalonHomeQ),
+            "AVALON_MODEL '{raw}' is not Q. A-series miners use the avalon_a live tests"
+        );
+        let mut miner = AvalonQMiner::new(ip.parse()?, model);
+        match (
+            std::env::var("AVALON_WEB_USER"),
+            std::env::var("AVALON_WEB_PASS"),
+        ) {
+            (Ok(user), Ok(pass)) => miner.set_auth(MinerAuth::new(user, pass)),
+            (Err(_), Err(_)) => {}
+            _ => anyhow::bail!("Set both AVALON_WEB_USER and AVALON_WEB_PASS, or neither"),
+        }
+        Ok(miner)
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: pauses mining, waits, then resumes; requires MINER_IP and AVALON_LIVE_STANDBY_ACK=1"]
+    async fn pause_resume_live_sleeps_then_wakes() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_STANDBY_ACK")?;
+        assert!(miner.pause(None).await?);
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        assert!(miner.resume(None).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: overwrites pool 0 and does not reboot; requires MINER_IP, AVALON_LIVE_POOL_ACK=1, AVALON_POOL_URL, AVALON_POOL_USER, and AVALON_POOL_PASS"]
+    async fn set_pools_config_live_writes_pool_zero() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let miner = live_miner("AVALON_LIVE_POOL_ACK")?;
+        let pool = PoolConfig {
+            url: std::env::var("AVALON_POOL_URL")?.into(),
+            username: std::env::var("AVALON_POOL_USER")?,
+            password: std::env::var("AVALON_POOL_PASS")?,
+        };
+        assert!(
+            miner
+                .set_pools_config(vec![PoolGroupConfig {
+                    name: "default".to_string(),
+                    quota: 1,
+                    pools: vec![pool],
+                }])
+                .await?
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: reboots the miner and drops RPC; requires MINER_IP and AVALON_LIVE_REBOOT_ACK=1"]
+    async fn restart_live_reboots_miner() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_REBOOT_ACK")?;
+        assert!(miner.supports_restart());
+        assert!(miner.restart().await?);
         Ok(())
     }
 }

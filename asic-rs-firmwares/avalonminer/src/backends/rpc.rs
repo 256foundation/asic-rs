@@ -274,6 +274,17 @@ mod parse_rpc_result_nested_tests {
         assert!(message.contains('\n'));
     }
 
+    #[test]
+    fn ascset_setpool_info_status_with_raw_newlines_parses() {
+        // 1566HU-258 returns STATUS I / Code 118, including a blank worker password.
+        let raw = "{\"STATUS\":[{\"Code\":118,\"Msg\":\"ASC 0 set info:\npool 0 success set to stratum+tcp://192.0.2.1:3333\nworker is worker.001\nworkerpassword is\nPlease reboot miner to make config work.\n\",\"STATUS\":\"I\",\"When\":1,\"Description\":\"cgminer 4.11.1\"}],\"id\":1}\0";
+        let value = test_rpc().parse_rpc_result(raw).unwrap();
+        let message = value["STATUS"][0]["Msg"].as_str().unwrap();
+        assert!(message.contains("success set to"));
+        assert!(message.contains("Please reboot miner to make config work."));
+        assert!(message.contains('\n'));
+    }
+
     #[tokio::test]
     async fn avalon_15xp_hardware_and_telemetry() -> anyhow::Result<()> {
         use crate::backends::avalon_a::AvalonAMiner;
