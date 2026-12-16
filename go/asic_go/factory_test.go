@@ -16,6 +16,18 @@ func TestVersion(t *testing.T) {
 	}
 }
 
+func TestConfigureFirmwareCache(t *testing.T) {
+	if err := ConfigureFirmwareCache("dir\x00", 1024); err == nil {
+		t.Fatal("expected error for directory with interior NUL")
+	}
+	if err := ConfigureFirmwareCache(t.TempDir(), 1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureFirmwareCache("", 0); err == nil {
+		t.Fatal("expected error after the cache is already configured")
+	}
+}
+
 func TestFactoryHostsFromSubnet(t *testing.T) {
 	f, err := NewMinerFactoryFromSubnet("10.0.0.0/30")
 	if err != nil {

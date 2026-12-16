@@ -314,23 +314,9 @@ first cached download.
 
 === "Go"
 
-    The Go bindings use the environment. You can also set the variables at startup.
-
     ```go
-    package main
-
-    import (
-        "log"
-        "os"
-    )
-
-    func main() {
-        if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_DIR", "/var/cache/asic-rs"); err != nil {
-            log.Fatal(err)
-        }
-        if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_MAX", "1G"); err != nil {
-            log.Fatal(err)
-        }
+    if err := asic_go.ConfigureFirmwareCache("/var/cache/asic-rs", 1024*1024*1024); err != nil {
+        log.Fatal(err)
     }
     ```
 
