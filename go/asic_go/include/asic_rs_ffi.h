@@ -91,6 +91,16 @@ int32_t asic_rs_factory_with_octets(struct AsicFactory *factory,
                                     const char *o3,
                                     const char *o4);
 
+// Set construction credentials for a registered firmware Display name.
+// Returns 0 on success, -1 on error.
+//
+// # Safety
+// `factory` must be a live handle; all string pointers must be valid C strings.
+int32_t asic_rs_factory_with_firmware_discovery_auth(struct AsicFactory *factory,
+                                                     const char *firmware_name,
+                                                     const char *username,
+                                                     const char *password);
+
 // Enable or disable the initial port connectivity check.
 //
 // # Safety
@@ -253,6 +263,26 @@ int32_t asic_rs_miner_set_token(struct AsicMiner *miner, const char *token);
 // # Safety
 // `miner` must be a live handle; `exclude_json` may be null.
 char *asic_rs_miner_get_data_json(const struct AsicMiner *miner, const char *exclude_json);
+
+// MinerData plus per-field collection status as JSON.
+//
+// Returns a null pointer when no requested field could be extracted. Free with
+// [`asic_rs_free_string`]. `exclude_json` is an optional JSON array of
+// DataField names to skip.
+//
+// # Safety
+// `miner` must be a live handle; `exclude_json` may be null.
+char *asic_rs_miner_get_data_checked_json(const struct AsicMiner *miner, const char *exclude_json);
+
+// Send a firmware-specific API command and return the decoded JSON response.
+//
+// `command_json` is a `MinerCommand` value, for example
+// `{"RPC":{"command":"summary","parameters":null}}`. Free with
+// [`asic_rs_free_string`].
+//
+// # Safety
+// `miner` must be a live handle; `command_json` must be a valid C string.
+char *asic_rs_miner_send_command_json(const struct AsicMiner *miner, const char *command_json);
 
 // Check for an available firmware update. JSON object, or a null pointer on error.
 //
@@ -593,6 +623,15 @@ char *asic_rs_miner_read_logs(const struct AsicMiner *miner);
 // # Safety
 // `miner` must be a live handle; `password` must be a valid C string.
 int32_t asic_rs_miner_change_password(struct AsicMiner *miner, const char *password);
+
+// Validate a local firmware image without uploading it.
+//
+// Returns JSON `{"filename":...,"bytes":...}` where `bytes` is standard
+// base64. Free with [`asic_rs_free_string`].
+//
+// # Safety
+// `miner` must be a live handle; `path` must be a valid C string.
+char *asic_rs_miner_prepare_firmware_json(const struct AsicMiner *miner, const char *path);
 
 // Upgrade firmware from a local file path. Returns 1/0/-1.
 //

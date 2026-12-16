@@ -145,27 +145,39 @@ implement `GetPsus`; an empty implementation reports `None`. SealMiner Stock
 reads these from RPC `stats` (`PSU Input Voltage`, `PSU Output Current`, …) and
 also reports its non-zero `PSU Error` bitmask as a `PowerSupply` message.
 
-## Manual API Commands in Python
+## Manual API Commands
 
-Pass a `MinerCommand` variant to `Miner.send_command` to call a firmware-specific
-API. The call uses the miner handle's credentials and returns the decoded JSON
-response as Python values.
+Pass a `MinerCommand` variant to `send_command` to call a firmware-specific API.
+The call uses the miner handle's credentials and returns the decoded JSON
+response.
 
-```python
-from pyasic_rs import MinerCommand
+=== "Python"
 
-summary = await miner.send_command(MinerCommand.RPC("summary"))
-system_info = await miner.send_web_command("get_system_info")  # Antminer stock
-```
+    ```python
+    from pyasic_rs import MinerCommand
+
+    summary = await miner.send_command(MinerCommand.RPC("summary"))
+    system_info = await miner.send_web_command("get_system_info")  # Antminer stock
+    ```
+
+=== "Go"
+
+    ```go
+    summary, err := miner.SendCommand(asic_go.RPCCommand("summary", nil))
+    if err != nil {
+        log.Fatal(err)
+    }
+    systemInfo, err := miner.SendCommand(asic_go.WebAPICommand("get_system_info", nil))
+    ```
 
 `MinerCommand.RPC` and `MinerCommand.WebAPI` accept optional JSON-serializable
-`parameters`. For a command name, firmware-relative HTTP GET route, or GraphQL
-query string, you can also call `send_rpc_command`, `send_web_command`, or
-`send_graphql_command` directly.
+`parameters`. In Go, pass `nil` or a `json.RawMessage` payload. For a command
+name, firmware-relative HTTP GET route, or GraphQL query string, Python also
+exposes `send_rpc_command`, `send_web_command`, and `send_graphql_command`.
 
-The command types also include `MinerCommand.GRPC` and `MinerCommand.SSH`.
-The miner's backend determines which variants and commands it accepts.
-Command failures and unsupported variants raise `RuntimeError`.
+The command types also include `GRPC` and `SSH`. The miner's backend determines
+which variants and commands it accepts. Command failures and unsupported
+variants return an error (`RuntimeError` in Python).
 
 ## Controls And Capability Checks
 
@@ -197,7 +209,8 @@ still valid for the existing miner handle.
 `prepare_firmware(...)` is read-only. It validates backend-specific containers
 and may query miner metadata to select a compatible payload, but it never starts
 an upload. The returned `FirmwareImage` contains the filename and bytes that an
-upgrade would use.
+upgrade would use. Go exposes this as `PrepareFirmware(path)` returning
+`Filename` and `Bytes`.
 
 Use `auto_upgrade_firmware()` whenever `supports_auto_upgrade_firmware` is enabled.
 The backend handles the download and upload or delegates to the miner's
@@ -314,23 +327,9 @@ first cached download.
 
 === "Go"
 
-    The Go bindings use the environment. You can also set the variables at startup.
-
     ```go
-    package main
-
-    import (
-        "log"
-        "os"
-    )
-
-    func main() {
-        if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_DIR", "/var/cache/asic-rs"); err != nil {
-            log.Fatal(err)
-        }
-        if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_MAX", "1G"); err != nil {
-            log.Fatal(err)
-        }
+    if err := asic_go.ConfigureFirmwareCache("/var/cache/asic-rs", 1024*1024*1024); err != nil {
+        log.Fatal(err)
     }
     ```
 

@@ -171,6 +171,81 @@ func TestMinerDataUnmarshal(t *testing.T) {
 	}
 }
 
+func TestCheckedMinerDataUnmarshal(t *testing.T) {
+	raw := `{
+		"data": {
+			"schema_version": "1.0",
+			"timestamp": 1,
+			"ip": "127.0.0.1",
+			"mac": null,
+			"device_info": {
+				"make": "Test",
+				"model": "Test",
+				"hardware": {},
+				"firmware": "Test",
+				"algo": "SHA256"
+			},
+			"hashboards": [],
+			"fans": [],
+			"psu_fans": [],
+			"messages": [],
+			"is_mining": false,
+			"pools": []
+		},
+		"field_status": {"Hashrate": "Extracted", "Wattage": "Missing"},
+		"successful_commands": 1,
+		"failed_commands": 0
+	}`
+	var checked CheckedMinerData
+	if err := json.Unmarshal([]byte(raw), &checked); err != nil {
+		t.Fatal(err)
+	}
+	if checked.Data.IP != "127.0.0.1" {
+		t.Fatalf("ip = %q", checked.Data.IP)
+	}
+	if checked.FieldStatus[DataFieldHashrate] != FieldCollectionExtracted {
+		t.Fatalf("hashrate status = %q", checked.FieldStatus[DataFieldHashrate])
+	}
+	if checked.SuccessfulCommands != 1 || checked.FailedCommands != 0 {
+		t.Fatalf("commands = %d/%d", checked.SuccessfulCommands, checked.FailedCommands)
+	}
+}
+
+func TestMinerCommandJSON(t *testing.T) {
+	cases := []struct {
+		command MinerCommand
+		want    string
+	}{
+		{RPCCommand("summary", nil), `{"RPC":{"command":"summary","parameters":null}}`},
+		{WebAPICommand("get_system_info", json.RawMessage(`{"id":1}`)), `{"WebAPI":{"command":"get_system_info","parameters":{"id":1}}}`},
+		{GraphQLCommand("{ status }"), `{"GraphQL":{"command":"{ status }"}}`},
+		{GRPCCommand("GetStatus"), `{"GRPC":{"command":"GetStatus"}}`},
+		{SSHCommand("uname"), `{"SSH":{"command":"uname"}}`},
+	}
+	for _, tc := range cases {
+		got, err := json.Marshal(tc.command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Fatalf("got %s, want %s", got, tc.want)
+		}
+	}
+	if _, err := json.Marshal(MinerCommand{}); err == nil {
+		t.Fatal("empty command accepted")
+	}
+}
+
+func TestFirmwareImageUnmarshal(t *testing.T) {
+	var image FirmwareImage
+	if err := json.Unmarshal([]byte(`{"filename":"image.bin","bytes":"YWJj"}`), &image); err != nil {
+		t.Fatal(err)
+	}
+	if image.Filename != "image.bin" || string(image.Bytes) != "abc" {
+		t.Fatalf("got %+v", image)
+	}
+}
+
 func TestFanConfigJSON(t *testing.T) {
 	cfg := NewFanConfigManual(80)
 	b, err := json.Marshal(cfg)

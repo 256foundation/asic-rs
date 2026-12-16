@@ -10,6 +10,15 @@ func TestClosedMiner(t *testing.T) {
 	if _, err := m.GetData(); err == nil {
 		t.Fatal("expected error on nil miner GetData")
 	}
+	if _, err := m.GetDataChecked(); err == nil {
+		t.Fatal("expected error on nil miner GetDataChecked")
+	}
+	if _, err := m.SendCommand(RPCCommand("summary", nil)); err == nil {
+		t.Fatal("expected error on nil miner SendCommand")
+	}
+	if _, err := m.PrepareFirmware("image.bin"); err == nil {
+		t.Fatal("expected error on nil miner PrepareFirmware")
+	}
 	if err := m.SetAuth("a", "b"); err == nil {
 		t.Fatal("expected error on nil miner SetAuth")
 	}

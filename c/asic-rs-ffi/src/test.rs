@@ -7,7 +7,7 @@ use asic_rs::core::{
         collector::{DataCollector, DataField, DataLocation},
         command::MinerCommand,
         device::{DeviceInfo, HashAlgorithm, MinerHardware},
-        firmware::{FirmwareStats, RestoreStockOsResult},
+        firmware::{FirmwareImage, FirmwareStats, RestoreStockOsResult},
     },
     traits::miner::*,
 };
@@ -56,8 +56,14 @@ impl CollectConfigs for TestMiner {
 }
 #[async_trait]
 impl APIClient for TestMiner {
-    async fn get_api_result(&self, _: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
-        anyhow::bail!("test backend has no network")
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
+        match command {
+            MinerCommand::RPC {
+                command: "summary",
+                parameters: None,
+            } => Ok(serde_json::json!({"STATUS": "S"})),
+            _ => anyhow::bail!("test backend has no network"),
+        }
     }
 }
 impl HasAuth for TestMiner {
@@ -74,6 +80,14 @@ impl Miner for TestMiner {
 impl UpgradeFirmware for TestMiner {
     async fn check_firmware_update(&self) -> anyhow::Result<FirmwareStats> {
         anyhow::bail!("firmware check failed")
+    }
+
+    fn supports_prepare_firmware(&self) -> bool {
+        true
+    }
+
+    async fn prepare_firmware(&self, image: FirmwareImage) -> anyhow::Result<FirmwareImage> {
+        Ok(image)
     }
 }
 #[async_trait]

@@ -16,6 +16,18 @@ func TestVersion(t *testing.T) {
 	}
 }
 
+func TestConfigureFirmwareCache(t *testing.T) {
+	if err := ConfigureFirmwareCache("dir\x00", 1024); err == nil {
+		t.Fatal("expected error for directory with interior NUL")
+	}
+	if err := ConfigureFirmwareCache(t.TempDir(), 1024); err != nil {
+		t.Fatal(err)
+	}
+	if err := ConfigureFirmwareCache("", 0); err == nil {
+		t.Fatal("expected error after the cache is already configured")
+	}
+}
+
 func TestFactoryHostsFromSubnet(t *testing.T) {
 	f, err := NewMinerFactoryFromSubnet("10.0.0.0/30")
 	if err != nil {
@@ -105,6 +117,20 @@ func TestFactoryTuningOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.WithAdaptiveConcurrency()
+}
+
+func TestFirmwareDiscoveryAuth(t *testing.T) {
+	f := NewMinerFactory()
+	defer f.Close()
+	if err := f.WithFirmwareDiscoveryAuth("Unknown Firmware", "root", "secret"); err == nil {
+		t.Fatal("expected error for unknown firmware")
+	}
+	if err := f.WithFirmwareDiscoveryAuth("AntMiner Stock", "root", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WithFirmwareDiscoveryAuth("Braiins", "root", "secret"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestClosedFactory(t *testing.T) {

@@ -56,14 +56,16 @@ the package source (`${SRCDIR}/lib`) and set an rpath on macOS/Linux.
 matching Rust `Ok(None)` and Python `None`. Check `Supports()` before optional
 control and config calls.
 
-Streaming scans, `MinerListener`, and `prepare_firmware` are not wrapped yet;
-use `Scan()` / `GetMiner`. `GetOperatingState` is wrapped.
+Streaming scans and `MinerListener` are not wrapped yet; use `Scan()` /
+`GetMiner`. `GetOperatingState` is wrapped.
 
 ## Firmware cache
 
-Set `ASIC_RS_FIRMWARE_CACHE_DIR` and `ASIC_RS_FIRMWARE_CACHE_MAX` before the
-first `AutoUpgradeFirmware()` call that downloads an image. See the
-[firmware cache examples](../docs/api.md#firmware-cache) for shell and Go setup.
+Call `ConfigureFirmwareCache` before the first `AutoUpgradeFirmware()` call that
+downloads an image. An empty directory uses memory; a zero size disables
+retention. `ASIC_RS_FIRMWARE_CACHE_DIR` and `ASIC_RS_FIRMWARE_CACHE_MAX` are
+read only when the cache has not been configured in-process. See the
+[firmware cache examples](../docs/api.md#firmware-cache).
 
 ## Shared names
 

@@ -11,11 +11,14 @@ use asic_rs::core::config::temperature::TemperatureConfig;
 use asic_rs::core::config::timezone::TimezoneConfig;
 use asic_rs::core::config::tuning::TuningConfig;
 use asic_rs::core::data::collector::DataField;
+use asic_rs::core::data::command::MinerCommand;
 use asic_rs::core::data::firmware::{
     FirmwareImage, FirmwareStats, FirmwareUpdate, RestoreStockOsResult,
 };
+use asic_rs::core::data::miner::CheckedMinerData;
 use asic_rs::core::traits::auth::MinerAuth;
 use asic_rs::core::traits::miner::Miner as MinerTrait;
+use base64::Engine;
 use measurements::Power;
 use serde::Serialize;
 use serde_json::json;
@@ -114,6 +117,41 @@ fn parse_exclude(exclude_json: *const c_char) -> Result<Vec<DataField>, String> 
         .collect()
 }
 
+fn miner_command_borrowed(command: &MinerCommand<String>) -> MinerCommand<&str> {
+    match command {
+        MinerCommand::RPC {
+            command,
+            parameters,
+        } => MinerCommand::RPC {
+            command: command.as_str(),
+            parameters: parameters.clone(),
+        },
+        MinerCommand::GRPC { command } => MinerCommand::GRPC {
+            command: command.as_str(),
+        },
+        MinerCommand::WebAPI {
+            command,
+            parameters,
+        } => MinerCommand::WebAPI {
+            command: command.as_str(),
+            parameters: parameters.clone(),
+        },
+        MinerCommand::GraphQL { command } => MinerCommand::GraphQL {
+            command: command.as_str(),
+        },
+        MinerCommand::SSH { command } => MinerCommand::SSH {
+            command: command.as_str(),
+        },
+    }
+}
+
+fn firmware_image_json(image: &FirmwareImage) -> serde_json::Value {
+    json!({
+        "filename": image.filename,
+        "bytes": base64::engine::general_purpose::STANDARD.encode(&image.bytes),
+    })
+}
+
 fn firmware_stats_json(stats: &FirmwareStats) -> serde_json::Value {
     json!({
         "current_version": stats.current_version.as_ref().map(ToString::to_string),
@@ -131,6 +169,21 @@ fn restore_stock_os_json(result: &RestoreStockOsResult) -> serde_json::Value {
     json!({
         "accepted": result.accepted,
         "reboot_after_seconds": result.reboot_after_seconds,
+    })
+}
+
+fn checked_miner_data_json(checked: &CheckedMinerData) -> serde_json::Value {
+    let field_status: serde_json::Map<_, _> = checked
+        .diagnostics
+        .field_status
+        .iter()
+        .map(|(field, status)| (field.to_string(), json!(status.to_string())))
+        .collect();
+    json!({
+        "data": checked.data,
+        "field_status": field_status,
+        "successful_commands": checked.diagnostics.successful_commands,
+        "failed_commands": checked.diagnostics.failed_commands,
     })
 }
 
@@ -365,6 +418,63 @@ pub unsafe extern "C" fn asic_rs_miner_get_data_json(
             } else {
                 block_on(m.get_data_filtered(exclude))
             }
+        })
+    })
+}
+
+/// MinerData plus per-field collection status as JSON.
+///
+/// Returns a null pointer when no requested field could be extracted. Free with
+/// [`asic_rs_free_string`]. `exclude_json` is an optional JSON array of
+/// DataField names to skip.
+///
+/// # Safety
+/// `miner` must be a live handle; `exclude_json` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_get_data_checked_json(
+    miner: *const AsicMiner,
+    exclude_json: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let exclude = match parse_exclude(exclude_json) {
+            Ok(v) => v,
+            Err(e) => {
+                set_error(e);
+                return ptr::null_mut();
+            }
+        };
+        miner_json(miner, |m| {
+            let checked =
+                block_on(m.get_data_checked_filtered(exclude))?.map_err(|e| e.to_string())?;
+            Ok(checked_miner_data_json(&checked))
+        })
+    })
+}
+
+/// Send a firmware-specific API command and return the decoded JSON response.
+///
+/// `command_json` is a `MinerCommand` value, for example
+/// `{"RPC":{"command":"summary","parameters":null}}`. Free with
+/// [`asic_rs_free_string`].
+///
+/// # Safety
+/// `miner` must be a live handle; `command_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_send_command_json(
+    miner: *const AsicMiner,
+    command_json: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let command: MinerCommand<String> = match parse_json(command_json) {
+            Ok(v) => v,
+            Err(e) => {
+                set_error(e);
+                return ptr::null_mut();
+            }
+        };
+        miner_json(miner, |m| {
+            let command = miner_command_borrowed(&command);
+            block_on(m.get_api_result(&command))?.map_err(|e| e.to_string())
         })
     })
 }
@@ -1196,6 +1306,35 @@ pub unsafe extern "C" fn asic_rs_miner_change_password(
     })
 }
 
+/// Validate a local firmware image without uploading it.
+///
+/// Returns JSON `{"filename":...,"bytes":...}` where `bytes` is standard
+/// base64. Free with [`asic_rs_free_string`].
+///
+/// # Safety
+/// `miner` must be a live handle; `path` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_prepare_firmware_json(
+    miner: *const AsicMiner,
+    path: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let path = match cstr_to_str(path) {
+            Ok(s) => s.to_string(),
+            Err(e) => {
+                set_error(e);
+                return ptr::null_mut();
+            }
+        };
+        miner_json(miner, |m| {
+            let image =
+                block_on(FirmwareImage::from_file_async(&path))?.map_err(|e| e.to_string())?;
+            let prepared = block_on(m.prepare_firmware(image))?.map_err(|e| e.to_string())?;
+            Ok(firmware_image_json(&prepared))
+        })
+    })
+}
+
 /// Upgrade firmware from a local file path. Returns 1/0/-1.
 ///
 /// # Safety
@@ -1238,7 +1377,82 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
     use crate::{error::asic_rs_last_error, test::TestMiner};
-    use std::ffi::CStr;
+    use std::ffi::{CStr, CString};
+
+    #[test]
+    fn get_data_checked_errors_when_no_fields_are_extracted() {
+        let miner = Box::into_raw(Box::new(AsicMiner::new(Box::new(TestMiner))));
+        unsafe {
+            let data = asic_rs_miner_get_data_json(miner, ptr::null());
+            assert!(!data.is_null());
+            crate::error::asic_rs_free_string(data);
+
+            let checked = asic_rs_miner_get_data_checked_json(miner, ptr::null());
+            assert!(checked.is_null());
+            assert!(
+                CStr::from_ptr(asic_rs_last_error())
+                    .to_str()
+                    .unwrap()
+                    .contains("no miner telemetry fields collected")
+            );
+            asic_rs_miner_free(miner);
+        }
+    }
+
+    #[test]
+    fn send_command_returns_backend_json() {
+        let miner = Box::into_raw(Box::new(AsicMiner::new(Box::new(TestMiner))));
+        unsafe {
+            let command = c"{\"RPC\":{\"command\":\"summary\",\"parameters\":null}}";
+            let raw = asic_rs_miner_send_command_json(miner, command.as_ptr());
+            assert!(!raw.is_null());
+            let value: serde_json::Value =
+                serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap();
+            assert_eq!(value, json!({"STATUS": "S"}));
+            crate::error::asic_rs_free_string(raw);
+
+            let unsupported = c"{\"GraphQL\":{\"command\":\"{ status }\"}}";
+            assert!(asic_rs_miner_send_command_json(miner, unsupported.as_ptr()).is_null());
+            assert_eq!(
+                CStr::from_ptr(asic_rs_last_error()).to_str().unwrap(),
+                "test backend has no network"
+            );
+
+            let unknown = c"{\"FTP\":{\"command\":\"x\"}}";
+            assert!(asic_rs_miner_send_command_json(miner, unknown.as_ptr()).is_null());
+            asic_rs_miner_free(miner);
+        }
+    }
+
+    #[test]
+    fn prepare_firmware_returns_base64_image_bytes() {
+        let dir = std::env::temp_dir().join(format!("asic-rs-ffi-prepare-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("image.bin");
+        std::fs::write(&path, b"abc").unwrap();
+        let miner = Box::into_raw(Box::new(AsicMiner::new(Box::new(TestMiner))));
+        unsafe {
+            let c_path = CString::new(path.to_str().unwrap()).unwrap();
+            let raw = asic_rs_miner_prepare_firmware_json(miner, c_path.as_ptr());
+            assert!(!raw.is_null());
+            let value: serde_json::Value =
+                serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap();
+            assert_eq!(value["filename"], "image.bin");
+            assert_eq!(value["bytes"], "YWJj");
+            crate::error::asic_rs_free_string(raw);
+
+            let missing = c"/no/such/asic-rs-firmware.bin";
+            assert!(asic_rs_miner_prepare_firmware_json(miner, missing.as_ptr()).is_null());
+            assert!(
+                CStr::from_ptr(asic_rs_last_error())
+                    .to_str()
+                    .unwrap()
+                    .contains("Failed to open firmware file")
+            );
+            asic_rs_miner_free(miner);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn backend_errors_cross_the_c_boundary() {

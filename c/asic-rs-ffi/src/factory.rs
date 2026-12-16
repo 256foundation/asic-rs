@@ -4,6 +4,7 @@ use std::ptr;
 use std::sync::Mutex;
 
 use asic_rs::MinerFactory;
+use asic_rs::core::traits::auth::MinerAuth;
 use asic_rs::core::traits::miner::Miner as MinerTrait;
 
 use crate::error::{
@@ -285,6 +286,58 @@ fn apply_factory(factory: *mut AsicFactory, update: impl FnOnce(MinerFactory) ->
     if let Err(e) = factory_update(factory, |inner| Ok(update(inner))) {
         set_error(e);
     }
+}
+
+/// Set construction credentials for a registered firmware Display name.
+/// Returns 0 on success, -1 on error.
+///
+/// # Safety
+/// `factory` must be a live handle; all string pointers must be valid C strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_factory_with_firmware_discovery_auth(
+    factory: *mut AsicFactory,
+    firmware_name: *const c_char,
+    username: *const c_char,
+    password: *const c_char,
+) -> i32 {
+    ffi_guard(-1, || {
+        clear_error();
+        let firmware_name = match cstr_to_str(firmware_name) {
+            Ok(s) => s,
+            Err(e) => {
+                set_error(e);
+                return -1;
+            }
+        };
+        let username = match cstr_to_str(username) {
+            Ok(s) => s,
+            Err(e) => {
+                set_error(e);
+                return -1;
+            }
+        };
+        let password = match cstr_to_str(password) {
+            Ok(s) => s,
+            Err(e) => {
+                set_error(e);
+                return -1;
+            }
+        };
+        match factory_update(factory, |inner| {
+            inner
+                .with_firmware_discovery_auth_by_name(
+                    firmware_name,
+                    MinerAuth::new(username, password),
+                )
+                .map_err(|e| e.to_string())
+        }) {
+            Ok(()) => 0,
+            Err(e) => {
+                set_error(e);
+                -1
+            }
+        }
+    })
 }
 
 /// Enable or disable the initial port connectivity check.
@@ -634,6 +687,40 @@ mod tests {
         assert!(factory.is_null());
         let err = asic_rs_last_error();
         assert!(!err.is_null());
+    }
+
+    #[test]
+    fn firmware_discovery_auth_rejects_unknown_firmware() {
+        let factory = asic_rs_factory_new();
+        let firmware = CString::new("Unknown Firmware").expect("static");
+        let username = CString::new("root").expect("static");
+        let password = CString::new("secret").expect("static");
+        unsafe {
+            assert_eq!(
+                asic_rs_factory_with_firmware_discovery_auth(
+                    factory,
+                    firmware.as_ptr(),
+                    username.as_ptr(),
+                    password.as_ptr(),
+                ),
+                -1
+            );
+            let err = std::ffi::CStr::from_ptr(asic_rs_last_error())
+                .to_str()
+                .unwrap();
+            assert!(err.contains("Firmware is not registered for discovery authentication"));
+            let known = CString::new("AntMiner Stock").expect("static");
+            assert_eq!(
+                asic_rs_factory_with_firmware_discovery_auth(
+                    factory,
+                    known.as_ptr(),
+                    username.as_ptr(),
+                    password.as_ptr(),
+                ),
+                0
+            );
+            asic_rs_factory_free(factory);
+        }
     }
     #[test]
     fn excessive_concurrency_is_clamped_before_scan() {

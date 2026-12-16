@@ -236,6 +236,45 @@ func (m *Miner) GetDataJSON(exclude ...DataField) ([]byte, error) {
 	return raw, err
 }
 
+// GetDataChecked collects MinerData plus per-field collection status.
+// It returns an error when no requested field could be extracted.
+func (m *Miner) GetDataChecked(exclude ...DataField) (*CheckedMinerData, error) {
+	excludeC, err := m.excludeCString(exclude)
+	if err != nil {
+		return nil, err
+	}
+	if excludeC != nil {
+		defer freeGoCString(excludeC)
+	}
+	var data CheckedMinerData
+	err = m.withLive(func(ptr *C.AsicMiner) error {
+		return takeJSON(C.asic_rs_miner_get_data_checked_json(ptr, excludeC), &data)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
+// SendCommand calls a firmware-specific API and returns the decoded JSON response.
+func (m *Miner) SendCommand(command MinerCommand) (json.RawMessage, error) {
+	cs, err := m.marshalConfig(command)
+	if err != nil {
+		return nil, err
+	}
+	defer freeGoCString(cs)
+	var raw []byte
+	err = m.withLive(func(ptr *C.AsicMiner) error {
+		var err error
+		raw, err = takeJSONBytes(C.asic_rs_miner_send_command_json(ptr, cs))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw), nil
+}
+
 // CheckFirmwareUpdate queries the vendor for an available update.
 func (m *Miner) CheckFirmwareUpdate() (*FirmwareStats, error) {
 	var v *FirmwareStats
@@ -667,6 +706,23 @@ func (m *Miner) ChangePassword(password string) (bool, error) {
 	return m.control(func(ptr *C.AsicMiner) C.int32_t {
 		return C.asic_rs_miner_change_password(ptr, cs)
 	})
+}
+
+// PrepareFirmware validates a local firmware image without uploading it.
+func (m *Miner) PrepareFirmware(path string) (*FirmwareImage, error) {
+	cs, err := cString(path)
+	if err != nil {
+		return nil, err
+	}
+	defer freeGoCString(cs)
+	var image FirmwareImage
+	err = m.withLive(func(ptr *C.AsicMiner) error {
+		return takeJSON(C.asic_rs_miner_prepare_firmware_json(ptr, cs), &image)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &image, nil
 }
 
 // UpgradeFirmware uploads and applies a firmware image from a local file path.

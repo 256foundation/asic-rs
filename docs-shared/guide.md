@@ -324,21 +324,22 @@ if mac != nil {
 ```
 
 For monitoring that must distinguish a reported zero from a failed or missing
-read, use `get_data_checked()` in Rust or Python. It returns the same parsed
-`MinerData` plus per-field `Extracted`, `Missing`, `Failed`, or `Unsupported`
-status and counts of successful and failed API commands. If no requested field
-can be extracted, it returns an error (`RuntimeError` in Python) instead of a
-newly timestamped snapshot of defaults. `Extracted` describes the raw response,
-not the validity of the parsed measurement; callers must still check the fields
-their decisions require. `Unsupported` means there is no raw API location;
-locally constructed fields such as the timestamp can still be present in the
-snapshot. The existing `get_data()` behavior is unchanged.
+read, use `get_data_checked()`. It returns the same parsed `MinerData` plus
+per-field `Extracted`, `Missing`, `Failed`, or `Unsupported` status and counts
+of successful and failed API commands. If no requested field can be extracted,
+it returns an error (`RuntimeError` in Python) instead of a newly timestamped
+snapshot of defaults. `Extracted` describes the raw response, not the validity
+of the parsed measurement; callers must still check the fields their decisions
+require. `Unsupported` means there is no raw API location; locally constructed
+fields such as the timestamp can still be present in the snapshot. The existing
+`get_data()` behavior is unchanged.
 
 Rust can inspect `checked.diagnostics.field_status[&DataField::Hashrate]` after
 `miner.get_data_checked().await?`. Python can inspect
 `checked.field_status[DataField.Hashrate]` after `await miner.get_data_checked()`.
-Both checked methods accept the same exclusion choices as `get_data_filtered`
-or Python `get_data(exclude=...)`. Go currently retains its existing snapshot API.
+Go can inspect `checked.FieldStatus[asic_go.DataFieldHashrate]` after
+`miner.GetDataChecked()`. All three accept the same exclusion choices as
+`get_data_filtered` / `get_data(exclude=...)` / `GetData(...)`.
 
 `data.operating_state` is an optional `OperatingState` enum for firmware that
 reports a detailed runtime state. It distinguishes mining, stable operation,
@@ -425,11 +426,11 @@ if err != nil {
 ### Authentication
 
 Backends use their built-in default credentials unless you override them.
-Some firmwares need the correct credentials during miner construction. In Rust
-and Python, set credentials on the factory before discovery using the registered
-firmware name, such as `AntMiner Stock` or `Braiins`. The constructed miner keeps
-those credentials for subsequent operations. Use `set_auth` to change credentials
-on an existing miner before starting other operations.
+Some firmwares need the correct credentials during miner construction. Set
+credentials on the factory before discovery using the registered firmware name,
+such as `AntMiner Stock` or `Braiins`. The constructed miner keeps those
+credentials for subsequent operations. Use `set_auth` to change credentials on
+an existing miner before starting other operations.
 
 <!-- asic-rs-example:auth rust -->
 
@@ -470,10 +471,14 @@ if miner is not None:
 <!-- asic-rs-example:auth go -->
 
 ```go
-if err := miner.SetAuth("admin", "secret"); err != nil {
+factory := asic_go.NewMinerFactory()
+if err := factory.WithFirmwareDiscoveryAuth("AntMiner Stock", "root", "secret"); err != nil {
     log.Fatal(err)
 }
-data, err := miner.GetData()
+if err := factory.WithFirmwareDiscoveryAuth("Braiins", "root", "secret"); err != nil {
+    log.Fatal(err)
+}
+miner, err := factory.GetMiner("192.168.1.10")
 if err != nil {
     log.Fatal(err)
 }
@@ -679,25 +684,11 @@ configure_firmware_cache(
 )
 ```
 
-The Go bindings use the environment. You can also set the variables at startup.
-
 <!-- asic-rs-example:firmware-cache go -->
 
 ```go
-package main
-
-import (
-    "log"
-    "os"
-)
-
-func main() {
-    if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_DIR", "/var/cache/asic-rs"); err != nil {
-        log.Fatal(err)
-    }
-    if err := os.Setenv("ASIC_RS_FIRMWARE_CACHE_MAX", "1G"); err != nil {
-        log.Fatal(err)
-    }
+if err := asic_go.ConfigureFirmwareCache("/var/cache/asic-rs", 1024*1024*1024); err != nil {
+    log.Fatal(err)
 }
 ```
 
