@@ -236,6 +236,26 @@ func (m *Miner) GetDataJSON(exclude ...DataField) ([]byte, error) {
 	return raw, err
 }
 
+// GetDataChecked collects MinerData plus per-field collection status.
+// It returns an error when no requested field could be extracted.
+func (m *Miner) GetDataChecked(exclude ...DataField) (*CheckedMinerData, error) {
+	excludeC, err := m.excludeCString(exclude)
+	if err != nil {
+		return nil, err
+	}
+	if excludeC != nil {
+		defer freeGoCString(excludeC)
+	}
+	var data CheckedMinerData
+	err = m.withLive(func(ptr *C.AsicMiner) error {
+		return takeJSON(C.asic_rs_miner_get_data_checked_json(ptr, excludeC), &data)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &data, nil
+}
+
 // CheckFirmwareUpdate queries the vendor for an available update.
 func (m *Miner) CheckFirmwareUpdate() (*FirmwareStats, error) {
 	var v *FirmwareStats

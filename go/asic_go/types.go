@@ -49,6 +49,16 @@ const (
 	DataFieldSessionBestShare       DataField = "SessionBestShare"
 )
 
+// FieldCollectionStatus is the outcome of collecting one MinerData field.
+type FieldCollectionStatus string
+
+const (
+	FieldCollectionExtracted   FieldCollectionStatus = "Extracted"
+	FieldCollectionMissing     FieldCollectionStatus = "Missing"
+	FieldCollectionFailed      FieldCollectionStatus = "Failed"
+	FieldCollectionUnsupported FieldCollectionStatus = "Unsupported"
+)
+
 // HashRate is a hashrate value with unit and algorithm.
 type HashRate struct {
 	Value float64       `json:"value"`
@@ -646,6 +656,14 @@ type MinerData struct {
 	DevFeeConnected        *bool               `json:"devfee_connected"`
 	BestShare              *float64            `json:"best_share"`
 	SessionBestShare       *float64            `json:"session_best_share"`
+}
+
+// CheckedMinerData is a telemetry snapshot plus per-field collection status.
+type CheckedMinerData struct {
+	Data               MinerData                           `json:"data"`
+	FieldStatus        map[DataField]FieldCollectionStatus `json:"field_status"`
+	SuccessfulCommands int                                 `json:"successful_commands"`
+	FailedCommands     int                                 `json:"failed_commands"`
 }
 
 // OperatingState is the firmware-reported runtime state (`{"type":"Mining"}`).

@@ -14,6 +14,7 @@ use asic_rs::core::data::collector::DataField;
 use asic_rs::core::data::firmware::{
     FirmwareImage, FirmwareStats, FirmwareUpdate, RestoreStockOsResult,
 };
+use asic_rs::core::data::miner::CheckedMinerData;
 use asic_rs::core::traits::auth::MinerAuth;
 use asic_rs::core::traits::miner::Miner as MinerTrait;
 use measurements::Power;
@@ -131,6 +132,21 @@ fn restore_stock_os_json(result: &RestoreStockOsResult) -> serde_json::Value {
     json!({
         "accepted": result.accepted,
         "reboot_after_seconds": result.reboot_after_seconds,
+    })
+}
+
+fn checked_miner_data_json(checked: &CheckedMinerData) -> serde_json::Value {
+    let field_status: serde_json::Map<_, _> = checked
+        .diagnostics
+        .field_status
+        .iter()
+        .map(|(field, status)| (field.to_string(), json!(status.to_string())))
+        .collect();
+    json!({
+        "data": checked.data,
+        "field_status": field_status,
+        "successful_commands": checked.diagnostics.successful_commands,
+        "failed_commands": checked.diagnostics.failed_commands,
     })
 }
 
@@ -365,6 +381,35 @@ pub unsafe extern "C" fn asic_rs_miner_get_data_json(
             } else {
                 block_on(m.get_data_filtered(exclude))
             }
+        })
+    })
+}
+
+/// MinerData plus per-field collection status as JSON.
+///
+/// Returns a null pointer when no requested field could be extracted. Free with
+/// [`asic_rs_free_string`]. `exclude_json` is an optional JSON array of
+/// DataField names to skip.
+///
+/// # Safety
+/// `miner` must be a live handle; `exclude_json` may be null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_get_data_checked_json(
+    miner: *const AsicMiner,
+    exclude_json: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let exclude = match parse_exclude(exclude_json) {
+            Ok(v) => v,
+            Err(e) => {
+                set_error(e);
+                return ptr::null_mut();
+            }
+        };
+        miner_json(miner, |m| {
+            let checked =
+                block_on(m.get_data_checked_filtered(exclude))?.map_err(|e| e.to_string())?;
+            Ok(checked_miner_data_json(&checked))
         })
     })
 }
@@ -1239,6 +1284,26 @@ mod tests {
     use super::*;
     use crate::{error::asic_rs_last_error, test::TestMiner};
     use std::ffi::CStr;
+
+    #[test]
+    fn get_data_checked_errors_when_no_fields_are_extracted() {
+        let miner = Box::into_raw(Box::new(AsicMiner::new(Box::new(TestMiner))));
+        unsafe {
+            let data = asic_rs_miner_get_data_json(miner, ptr::null());
+            assert!(!data.is_null());
+            crate::error::asic_rs_free_string(data);
+
+            let checked = asic_rs_miner_get_data_checked_json(miner, ptr::null());
+            assert!(checked.is_null());
+            assert!(
+                CStr::from_ptr(asic_rs_last_error())
+                    .to_str()
+                    .unwrap()
+                    .contains("no miner telemetry fields collected")
+            );
+            asic_rs_miner_free(miner);
+        }
+    }
 
     #[test]
     fn backend_errors_cross_the_c_boundary() {

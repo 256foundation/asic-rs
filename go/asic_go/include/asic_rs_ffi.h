@@ -264,6 +264,16 @@ int32_t asic_rs_miner_set_token(struct AsicMiner *miner, const char *token);
 // `miner` must be a live handle; `exclude_json` may be null.
 char *asic_rs_miner_get_data_json(const struct AsicMiner *miner, const char *exclude_json);
 
+// MinerData plus per-field collection status as JSON.
+//
+// Returns a null pointer when no requested field could be extracted. Free with
+// [`asic_rs_free_string`]. `exclude_json` is an optional JSON array of
+// DataField names to skip.
+//
+// # Safety
+// `miner` must be a live handle; `exclude_json` may be null.
+char *asic_rs_miner_get_data_checked_json(const struct AsicMiner *miner, const char *exclude_json);
+
 // Check for an available firmware update. JSON object, or a null pointer on error.
 //
 // # Safety
