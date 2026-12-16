@@ -119,6 +119,20 @@ func TestFactoryTuningOptions(t *testing.T) {
 	f.WithAdaptiveConcurrency()
 }
 
+func TestFirmwareDiscoveryAuth(t *testing.T) {
+	f := NewMinerFactory()
+	defer f.Close()
+	if err := f.WithFirmwareDiscoveryAuth("Unknown Firmware", "root", "secret"); err == nil {
+		t.Fatal("expected error for unknown firmware")
+	}
+	if err := f.WithFirmwareDiscoveryAuth("AntMiner Stock", "root", "secret"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.WithFirmwareDiscoveryAuth("Braiins", "root", "secret"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClosedFactory(t *testing.T) {
 	f := NewMinerFactory()
 	f.Close()

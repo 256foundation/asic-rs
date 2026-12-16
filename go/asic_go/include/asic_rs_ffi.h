@@ -91,6 +91,16 @@ int32_t asic_rs_factory_with_octets(struct AsicFactory *factory,
                                     const char *o3,
                                     const char *o4);
 
+// Set construction credentials for a registered firmware Display name.
+// Returns 0 on success, -1 on error.
+//
+// # Safety
+// `factory` must be a live handle; all string pointers must be valid C strings.
+int32_t asic_rs_factory_with_firmware_discovery_auth(struct AsicFactory *factory,
+                                                     const char *firmware_name,
+                                                     const char *username,
+                                                     const char *password);
+
 // Enable or disable the initial port connectivity check.
 //
 // # Safety

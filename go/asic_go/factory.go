@@ -269,6 +269,35 @@ func (f *MinerFactory) WithAdaptiveConcurrency() *MinerFactory {
 	})
 }
 
+// WithFirmwareDiscoveryAuth sets construction credentials for a registered
+// firmware Display name, such as "AntMiner Stock" or "Braiins".
+func (f *MinerFactory) WithFirmwareDiscoveryAuth(firmware, username, password string) error {
+	cf, err := cString(firmware)
+	if err != nil {
+		return err
+	}
+	cu, err := cString(username)
+	if err != nil {
+		freeGoCString(cf)
+		return err
+	}
+	cp, err := cString(password)
+	if err != nil {
+		freeGoCString(cf)
+		freeGoCString(cu)
+		return err
+	}
+	defer freeGoCString(cf)
+	defer freeGoCString(cu)
+	defer freeGoCString(cp)
+	return f.withLive(func(ptr *C.AsicFactory) error {
+		if C.asic_rs_factory_with_firmware_discovery_auth(ptr, cf, cu, cp) != 0 {
+			return lastError()
+		}
+		return nil
+	})
+}
+
 // Len returns the number of hosts currently configured for scanning.
 func (f *MinerFactory) Len() int {
 	var n int

@@ -425,11 +425,11 @@ if err != nil {
 ### Authentication
 
 Backends use their built-in default credentials unless you override them.
-Some firmwares need the correct credentials during miner construction. In Rust
-and Python, set credentials on the factory before discovery using the registered
-firmware name, such as `AntMiner Stock` or `Braiins`. The constructed miner keeps
-those credentials for subsequent operations. Use `set_auth` to change credentials
-on an existing miner before starting other operations.
+Some firmwares need the correct credentials during miner construction. Set
+credentials on the factory before discovery using the registered firmware name,
+such as `AntMiner Stock` or `Braiins`. The constructed miner keeps those
+credentials for subsequent operations. Use `set_auth` to change credentials on
+an existing miner before starting other operations.
 
 <!-- asic-rs-example:auth rust -->
 
@@ -470,10 +470,14 @@ if miner is not None:
 <!-- asic-rs-example:auth go -->
 
 ```go
-if err := miner.SetAuth("admin", "secret"); err != nil {
+factory := asic_go.NewMinerFactory()
+if err := factory.WithFirmwareDiscoveryAuth("AntMiner Stock", "root", "secret"); err != nil {
     log.Fatal(err)
 }
-data, err := miner.GetData()
+if err := factory.WithFirmwareDiscoveryAuth("Braiins", "root", "secret"); err != nil {
+    log.Fatal(err)
+}
+miner, err := factory.GetMiner("192.168.1.10")
 if err != nil {
     log.Fatal(err)
 }
