@@ -274,6 +274,16 @@ char *asic_rs_miner_get_data_json(const struct AsicMiner *miner, const char *exc
 // `miner` must be a live handle; `exclude_json` may be null.
 char *asic_rs_miner_get_data_checked_json(const struct AsicMiner *miner, const char *exclude_json);
 
+// Send a firmware-specific API command and return the decoded JSON response.
+//
+// `command_json` is a `MinerCommand` value, for example
+// `{"RPC":{"command":"summary","parameters":null}}`. Free with
+// [`asic_rs_free_string`].
+//
+// # Safety
+// `miner` must be a live handle; `command_json` must be a valid C string.
+char *asic_rs_miner_send_command_json(const struct AsicMiner *miner, const char *command_json);
+
 // Check for an available firmware update. JSON object, or a null pointer on error.
 //
 // # Safety

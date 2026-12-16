@@ -256,6 +256,25 @@ func (m *Miner) GetDataChecked(exclude ...DataField) (*CheckedMinerData, error) 
 	return &data, nil
 }
 
+// SendCommand calls a firmware-specific API and returns the decoded JSON response.
+func (m *Miner) SendCommand(command MinerCommand) (json.RawMessage, error) {
+	cs, err := m.marshalConfig(command)
+	if err != nil {
+		return nil, err
+	}
+	defer freeGoCString(cs)
+	var raw []byte
+	err = m.withLive(func(ptr *C.AsicMiner) error {
+		var err error
+		raw, err = takeJSONBytes(C.asic_rs_miner_send_command_json(ptr, cs))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(raw), nil
+}
+
 // CheckFirmwareUpdate queries the vendor for an available update.
 func (m *Miner) CheckFirmwareUpdate() (*FirmwareStats, error) {
 	var v *FirmwareStats

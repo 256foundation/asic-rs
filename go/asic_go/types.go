@@ -775,6 +775,70 @@ type RestoreStockOSResult struct {
 	RebootAfterSeconds *uint64 `json:"reboot_after_seconds"`
 }
 
+// MinerCommand is a firmware-specific API command. Use RPCCommand, WebAPICommand,
+// GraphQLCommand, GRPCCommand, or SSHCommand to construct one.
+type MinerCommand struct {
+	kind       string
+	command    string
+	parameters json.RawMessage
+}
+
+// RPCCommand builds an RPC command. A nil parameters value is encoded as JSON null.
+func RPCCommand(command string, parameters json.RawMessage) MinerCommand {
+	return MinerCommand{kind: "RPC", command: command, parameters: parameters}
+}
+
+// WebAPICommand builds an HTTP command using a firmware-relative route.
+func WebAPICommand(command string, parameters json.RawMessage) MinerCommand {
+	return MinerCommand{kind: "WebAPI", command: command, parameters: parameters}
+}
+
+// GraphQLCommand builds a GraphQL query string command.
+func GraphQLCommand(command string) MinerCommand {
+	return MinerCommand{kind: "GraphQL", command: command}
+}
+
+// GRPCCommand builds a gRPC command.
+func GRPCCommand(command string) MinerCommand {
+	return MinerCommand{kind: "GRPC", command: command}
+}
+
+// SSHCommand builds an SSH command.
+func SSHCommand(command string) MinerCommand {
+	return MinerCommand{kind: "SSH", command: command}
+}
+
+// MarshalJSON encodes the externally tagged MinerCommand enum used by asic-rs.
+func (c MinerCommand) MarshalJSON() ([]byte, error) {
+	type withParams struct {
+		Command    string          `json:"command"`
+		Parameters json.RawMessage `json:"parameters"`
+	}
+	type nameOnly struct {
+		Command string `json:"command"`
+	}
+	switch c.kind {
+	case "RPC", "WebAPI":
+		params := c.parameters
+		if len(params) == 0 {
+			params = json.RawMessage("null")
+		}
+		body, err := json.Marshal(withParams{Command: c.command, Parameters: params})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]json.RawMessage{c.kind: body})
+	case "GRPC", "GraphQL", "SSH":
+		body, err := json.Marshal(nameOnly{Command: c.command})
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(map[string]json.RawMessage{c.kind: body})
+	default:
+		return nil, fmt.Errorf("unknown miner command kind %q", c.kind)
+	}
+}
+
 // ExpectedCounts is the expected hardware shape reported by a miner handle.
 type ExpectedCounts struct {
 	Hashboards *uint8  `json:"hashboards"`

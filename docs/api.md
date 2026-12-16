@@ -145,27 +145,39 @@ implement `GetPsus`; an empty implementation reports `None`. SealMiner Stock
 reads these from RPC `stats` (`PSU Input Voltage`, `PSU Output Current`, …) and
 also reports its non-zero `PSU Error` bitmask as a `PowerSupply` message.
 
-## Manual API Commands in Python
+## Manual API Commands
 
-Pass a `MinerCommand` variant to `Miner.send_command` to call a firmware-specific
-API. The call uses the miner handle's credentials and returns the decoded JSON
-response as Python values.
+Pass a `MinerCommand` variant to `send_command` to call a firmware-specific API.
+The call uses the miner handle's credentials and returns the decoded JSON
+response.
 
-```python
-from pyasic_rs import MinerCommand
+=== "Python"
 
-summary = await miner.send_command(MinerCommand.RPC("summary"))
-system_info = await miner.send_web_command("get_system_info")  # Antminer stock
-```
+    ```python
+    from pyasic_rs import MinerCommand
+
+    summary = await miner.send_command(MinerCommand.RPC("summary"))
+    system_info = await miner.send_web_command("get_system_info")  # Antminer stock
+    ```
+
+=== "Go"
+
+    ```go
+    summary, err := miner.SendCommand(asic_go.RPCCommand("summary", nil))
+    if err != nil {
+        log.Fatal(err)
+    }
+    systemInfo, err := miner.SendCommand(asic_go.WebAPICommand("get_system_info", nil))
+    ```
 
 `MinerCommand.RPC` and `MinerCommand.WebAPI` accept optional JSON-serializable
-`parameters`. For a command name, firmware-relative HTTP GET route, or GraphQL
-query string, you can also call `send_rpc_command`, `send_web_command`, or
-`send_graphql_command` directly.
+`parameters`. In Go, pass `nil` or a `json.RawMessage` payload. For a command
+name, firmware-relative HTTP GET route, or GraphQL query string, Python also
+exposes `send_rpc_command`, `send_web_command`, and `send_graphql_command`.
 
-The command types also include `MinerCommand.GRPC` and `MinerCommand.SSH`.
-The miner's backend determines which variants and commands it accepts.
-Command failures and unsupported variants raise `RuntimeError`.
+The command types also include `GRPC` and `SSH`. The miner's backend determines
+which variants and commands it accepts. Command failures and unsupported
+variants return an error (`RuntimeError` in Python).
 
 ## Controls And Capability Checks
 

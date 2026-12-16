@@ -56,8 +56,14 @@ impl CollectConfigs for TestMiner {
 }
 #[async_trait]
 impl APIClient for TestMiner {
-    async fn get_api_result(&self, _: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
-        anyhow::bail!("test backend has no network")
+    async fn get_api_result(&self, command: &MinerCommand<&'_ str>) -> anyhow::Result<Value> {
+        match command {
+            MinerCommand::RPC {
+                command: "summary",
+                parameters: None,
+            } => Ok(serde_json::json!({"STATUS": "S"})),
+            _ => anyhow::bail!("test backend has no network"),
+        }
     }
 }
 impl HasAuth for TestMiner {

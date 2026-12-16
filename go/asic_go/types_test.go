@@ -211,6 +211,31 @@ func TestCheckedMinerDataUnmarshal(t *testing.T) {
 	}
 }
 
+func TestMinerCommandJSON(t *testing.T) {
+	cases := []struct {
+		command MinerCommand
+		want    string
+	}{
+		{RPCCommand("summary", nil), `{"RPC":{"command":"summary","parameters":null}}`},
+		{WebAPICommand("get_system_info", json.RawMessage(`{"id":1}`)), `{"WebAPI":{"command":"get_system_info","parameters":{"id":1}}}`},
+		{GraphQLCommand("{ status }"), `{"GraphQL":{"command":"{ status }"}}`},
+		{GRPCCommand("GetStatus"), `{"GRPC":{"command":"GetStatus"}}`},
+		{SSHCommand("uname"), `{"SSH":{"command":"uname"}}`},
+	}
+	for _, tc := range cases {
+		got, err := json.Marshal(tc.command)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Fatalf("got %s, want %s", got, tc.want)
+		}
+	}
+	if _, err := json.Marshal(MinerCommand{}); err == nil {
+		t.Fatal("empty command accepted")
+	}
+}
+
 func TestFanConfigJSON(t *testing.T) {
 	cfg := NewFanConfigManual(80)
 	b, err := json.Marshal(cfg)

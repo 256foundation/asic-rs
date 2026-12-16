@@ -11,6 +11,7 @@ use asic_rs::core::config::temperature::TemperatureConfig;
 use asic_rs::core::config::timezone::TimezoneConfig;
 use asic_rs::core::config::tuning::TuningConfig;
 use asic_rs::core::data::collector::DataField;
+use asic_rs::core::data::command::MinerCommand;
 use asic_rs::core::data::firmware::{
     FirmwareImage, FirmwareStats, FirmwareUpdate, RestoreStockOsResult,
 };
@@ -113,6 +114,34 @@ fn parse_exclude(exclude_json: *const c_char) -> Result<Vec<DataField>, String> 
         .into_iter()
         .map(|name| DataField::from_str(&name).map_err(|_| format!("unknown data field: {name}")))
         .collect()
+}
+
+fn miner_command_borrowed(command: &MinerCommand<String>) -> MinerCommand<&str> {
+    match command {
+        MinerCommand::RPC {
+            command,
+            parameters,
+        } => MinerCommand::RPC {
+            command: command.as_str(),
+            parameters: parameters.clone(),
+        },
+        MinerCommand::GRPC { command } => MinerCommand::GRPC {
+            command: command.as_str(),
+        },
+        MinerCommand::WebAPI {
+            command,
+            parameters,
+        } => MinerCommand::WebAPI {
+            command: command.as_str(),
+            parameters: parameters.clone(),
+        },
+        MinerCommand::GraphQL { command } => MinerCommand::GraphQL {
+            command: command.as_str(),
+        },
+        MinerCommand::SSH { command } => MinerCommand::SSH {
+            command: command.as_str(),
+        },
+    }
 }
 
 fn firmware_stats_json(stats: &FirmwareStats) -> serde_json::Value {
@@ -410,6 +439,34 @@ pub unsafe extern "C" fn asic_rs_miner_get_data_checked_json(
             let checked =
                 block_on(m.get_data_checked_filtered(exclude))?.map_err(|e| e.to_string())?;
             Ok(checked_miner_data_json(&checked))
+        })
+    })
+}
+
+/// Send a firmware-specific API command and return the decoded JSON response.
+///
+/// `command_json` is a `MinerCommand` value, for example
+/// `{"RPC":{"command":"summary","parameters":null}}`. Free with
+/// [`asic_rs_free_string`].
+///
+/// # Safety
+/// `miner` must be a live handle; `command_json` must be a valid C string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn asic_rs_miner_send_command_json(
+    miner: *const AsicMiner,
+    command_json: *const c_char,
+) -> *mut c_char {
+    ffi_guard(ptr::null_mut(), || {
+        let command: MinerCommand<String> = match parse_json(command_json) {
+            Ok(v) => v,
+            Err(e) => {
+                set_error(e);
+                return ptr::null_mut();
+            }
+        };
+        miner_json(miner, |m| {
+            let command = miner_command_borrowed(&command);
+            block_on(m.get_api_result(&command))?.map_err(|e| e.to_string())
         })
     })
 }
@@ -1301,6 +1358,31 @@ mod tests {
                     .unwrap()
                     .contains("no miner telemetry fields collected")
             );
+            asic_rs_miner_free(miner);
+        }
+    }
+
+    #[test]
+    fn send_command_returns_backend_json() {
+        let miner = Box::into_raw(Box::new(AsicMiner::new(Box::new(TestMiner))));
+        unsafe {
+            let command = c"{\"RPC\":{\"command\":\"summary\",\"parameters\":null}}";
+            let raw = asic_rs_miner_send_command_json(miner, command.as_ptr());
+            assert!(!raw.is_null());
+            let value: serde_json::Value =
+                serde_json::from_slice(CStr::from_ptr(raw).to_bytes()).unwrap();
+            assert_eq!(value, json!({"STATUS": "S"}));
+            crate::error::asic_rs_free_string(raw);
+
+            let unsupported = c"{\"GraphQL\":{\"command\":\"{ status }\"}}";
+            assert!(asic_rs_miner_send_command_json(miner, unsupported.as_ptr()).is_null());
+            assert_eq!(
+                CStr::from_ptr(asic_rs_last_error()).to_str().unwrap(),
+                "test backend has no network"
+            );
+
+            let unknown = c"{\"FTP\":{\"command\":\"x\"}}";
+            assert!(asic_rs_miner_send_command_json(miner, unknown.as_ptr()).is_null());
             asic_rs_miner_free(miner);
         }
     }
