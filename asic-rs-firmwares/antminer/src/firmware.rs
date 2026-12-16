@@ -267,7 +267,9 @@ impl FirmwareIdentification for AntMinerStockFirmware {
     }
 
     fn identify_web(&self, response: &WebResponse<'_>) -> bool {
-        response.status == 401 && response.auth_header.contains("realm=\"antMiner")
+        response.status == 401
+            && (response.auth_header.contains(r#"realm="antMiner"#)
+                || response.auth_header.contains(r#"realm="sunshine@bitmain""#))
     }
 
     fn is_stock(&self) -> bool {
@@ -317,6 +319,29 @@ mod tests {
     use asic_rs_makes_antminer::models::AntMinerModel;
 
     use super::*;
+
+    #[test]
+    fn identifies_stock_web_digest_realms() {
+        let firmware = AntMinerStockFirmware::default();
+        for (status, auth_header, expected) in [
+            (401, r#"Digest realm="antMiner Configuration""#, true),
+            (401, r#"Digest realm="sunshine@bitmain", qop="auth""#, true),
+            (401, r#"Digest realm="sunshine@bitmain.example""#, false),
+            (200, r#"Digest realm="sunshine@bitmain""#, false),
+        ] {
+            assert_eq!(
+                firmware.identify_web(&WebResponse {
+                    body: "",
+                    auth_header,
+                    algo_header: "",
+                    redirect_header: "",
+                    status,
+                }),
+                expected,
+                "{status} {auth_header}"
+            );
+        }
+    }
 
     #[test]
     fn legacy_system_info_date_selects_v2018_backend() {
