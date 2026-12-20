@@ -21,4 +21,11 @@ pub trait FirmwareIdentification {
     fn is_stock(&self) -> bool {
         false
     }
+    /// Returns true for a miner that can run on top of another firmware,
+    /// for example from RAM on a machine whose own firmware still serves
+    /// its web page or API. If both identify a device, the factory
+    /// prefers this one.
+    fn runs_on_other_firmware(&self) -> bool {
+        false
+    }
 }

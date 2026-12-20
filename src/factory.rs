@@ -38,6 +38,11 @@ const CONNECTIVITY_RETRIES: u32 = 3;
 const CONNECTIVITY_RETRY_BACKOFF: Duration = Duration::from_millis(100);
 const MAX_CONNECTIVITY_RETRY_BACKOFF: Duration = Duration::from_secs(2);
 const MINER_PORTS: [u16; 4] = [80, 4028, 4029, 8889];
+/// How long to wait for a miner that runs on top of another firmware
+/// after the firmware underneath has answered. A closed port that refuses
+/// the connection ends the wait at once; the full wait only happens when
+/// the port is slow to answer or drops packets.
+const OVERLAY_WINDOW: Duration = Duration::from_millis(500);
 const NOFILE_PER_CONCURRENCY: u64 = 8;
 const MIN_NOFILE_LIMIT: u64 = 2048;
 
@@ -503,27 +508,69 @@ impl MinerFactory {
 
         let found = {
             let mut commands: HashSet<DiscoveryCommand> = HashSet::new();
+            let mut overlay_commands: HashSet<DiscoveryCommand> = HashSet::new();
             for fw in registry.iter() {
                 for cmd in fw.get_discovery_commands() {
+                    if fw.runs_on_other_firmware() {
+                        overlay_commands.insert(cmd.clone());
+                    }
                     commands.insert(cmd);
                 }
             }
+            let mut overlay_pending = overlay_commands.len();
 
             let mut discovery_tasks = FuturesUnordered::new();
             for command in commands {
                 let reg = registry.clone();
-                discovery_tasks.push(get_miner_type_from_command_catch_unwind(ip, command, reg));
+                let overlay = overlay_commands.contains(&command);
+                discovery_tasks.push(
+                    get_miner_type_from_command_catch_unwind(ip, command, reg)
+                        .map(move |fw| (overlay, fw)),
+                );
             }
 
             let mut found: Option<Arc<dyn FirmwareEntry>> = None;
 
-            loop {
-                if discovery_tasks.is_empty() {
+            while let Some((overlay, fw)) = discovery_tasks.next().await {
+                if overlay {
+                    overlay_pending -= 1;
+                }
+                if fw.is_some() {
+                    found = fw;
                     break;
                 }
-                if let Some(Some(fw)) = discovery_tasks.next().await {
-                    found = Some(fw);
-                    break;
+            }
+
+            // A miner that runs on top of another firmware, such as Mujina
+            // started from RAM on an S9 whose Braiins OS web page still
+            // answers, is the one actually mining. If the firmware underneath
+            // answered first, wait for that miner's own discovery to finish.
+            if found.as_ref().is_some_and(|f| !f.runs_on_other_firmware()) && overlay_pending > 0 {
+                let overlay_window = tokio::time::sleep(OVERLAY_WINDOW).fuse();
+                pin_mut!(overlay_window);
+
+                while overlay_pending > 0 {
+                    tokio::select! {
+                        _ = &mut overlay_window => break,
+                        r = discovery_tasks.next() => {
+                            let Some((overlay, fw)) = r else {
+                                break;
+                            };
+                            if overlay {
+                                overlay_pending -= 1;
+                            }
+                            let Some(fw) = fw else {
+                                continue;
+                            };
+                            if fw.runs_on_other_firmware() {
+                                found = Some(fw);
+                                break;
+                            }
+                            if found.as_ref().is_some_and(|f| f.is_stock()) && !fw.is_stock() {
+                                found = Some(fw);
+                            }
+                        }
+                    }
                 }
             }
 
@@ -539,7 +586,7 @@ impl MinerFactory {
                     tokio::select! {
                         _ = &mut upgrade_window => break,
                         r = discovery_tasks.next() => {
-                            if let Some(Some(fw)) = r
+                            if let Some((_, Some(fw))) = r
                                 && !fw.is_stock()
                             {
                                 found = Some(fw);
@@ -1103,6 +1150,10 @@ fn generate_ips_from_ranges(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use asic_rs_core::{
+        errors::ModelSelectionError,
+        traits::{discovery::DiscoveryCommands, identification::FirmwareIdentification},
+    };
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[tokio::test]
@@ -1474,5 +1525,191 @@ mod tests {
             Some("ForgeOS Stock")
         );
         assert!(firmware.is_some_and(|fw| fw.is_stock()));
+    }
+
+    /// A firmware that identifies any web page carrying its name and
+    /// records that the factory tried to build a miner for it.
+    #[derive(Debug)]
+    struct FakeFirmware {
+        name: &'static str,
+        port: u16,
+        stock: bool,
+        overlay: bool,
+        builds: Arc<std::sync::Mutex<Vec<&'static str>>>,
+    }
+
+    impl std::fmt::Display for FakeFirmware {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{}", self.name)
+        }
+    }
+
+    impl DiscoveryCommands for FakeFirmware {
+        fn get_discovery_commands(&self) -> Vec<DiscoveryCommand> {
+            vec![DiscoveryCommand::Web {
+                command: "/",
+                port: self.port,
+            }]
+        }
+    }
+
+    impl FirmwareIdentification for FakeFirmware {
+        fn identify_web(&self, response: &WebResponse<'_>) -> bool {
+            response.body.contains(self.name)
+        }
+        fn is_stock(&self) -> bool {
+            self.stock
+        }
+        fn runs_on_other_firmware(&self) -> bool {
+            self.overlay
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl FirmwareEntry for FakeFirmware {
+        async fn build_miner(
+            &self,
+            _ip: IpAddr,
+            _auth: Option<&MinerAuth>,
+        ) -> std::result::Result<Box<dyn Miner>, ModelSelectionError> {
+            self.builds.lock().unwrap().push(self.name);
+            Err(ModelSelectionError::NoModelResponse)
+        }
+    }
+
+    /// Serves `body` on a free local port, answering each request after
+    /// `delay`.
+    async fn serve_page(body: &'static str, delay: Duration) -> anyhow::Result<u16> {
+        use tokio::{io::AsyncWriteExt, net::TcpListener};
+
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let port = listener.local_addr()?.port();
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                tokio::spawn(async move {
+                    tokio::time::sleep(delay).await;
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                    let _ = socket.write_all(reply.as_bytes()).await;
+                });
+            }
+        });
+        Ok(port)
+    }
+
+    /// A local port with nothing listening on it.
+    async fn closed_port() -> anyhow::Result<u16> {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        Ok(listener.local_addr()?.port())
+    }
+
+    fn fake(
+        name: &'static str,
+        port: u16,
+        stock: bool,
+        overlay: bool,
+        builds: &Arc<std::sync::Mutex<Vec<&'static str>>>,
+    ) -> Arc<dyn FirmwareEntry> {
+        Arc::new(FakeFirmware {
+            name,
+            port,
+            stock,
+            overlay,
+            builds: builds.clone(),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_miner_running_on_another_firmware_wins_when_it_answers_late() -> anyhow::Result<()> {
+        // The machine's own firmware answers at once; the miner running on
+        // top of it answers later, on its own port.
+        let base = serve_page("base-firmware", Duration::ZERO).await?;
+        let overlay = serve_page("overlay-miner", Duration::from_millis(400)).await?;
+        let builds = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let factory = MinerFactory::new()
+            .with_port_check(false)
+            .with_firmwares(vec![
+                fake("base-firmware", base, false, false, &builds),
+                fake("overlay-miner", overlay, false, true, &builds),
+            ]);
+
+        factory.get_miner(IpAddr::V4(Ipv4Addr::LOCALHOST)).await?;
+
+        assert_eq!(*builds.lock().unwrap(), ["overlay-miner"]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_silent_overlay_port_delays_other_firmware_by_the_window() -> anyhow::Result<()> {
+        use tokio::net::TcpListener;
+
+        // A port that accepts the connection but never answers.
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let overlay = listener.local_addr()?.port();
+        let base = serve_page("base-firmware", Duration::ZERO).await?;
+        let builds = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let factory = MinerFactory::new()
+            .with_port_check(false)
+            .with_firmwares(vec![
+                fake("base-firmware", base, false, false, &builds),
+                fake("overlay-miner", overlay, false, true, &builds),
+            ]);
+
+        let started = tokio::time::Instant::now();
+        factory.get_miner(IpAddr::V4(Ipv4Addr::LOCALHOST)).await?;
+        let elapsed = started.elapsed();
+
+        assert_eq!(*builds.lock().unwrap(), ["base-firmware"]);
+        assert!(elapsed >= OVERLAY_WINDOW, "{elapsed:?}");
+        assert!(
+            elapsed < OVERLAY_WINDOW + Duration::from_millis(250),
+            "{elapsed:?}"
+        );
+        drop(listener);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_closed_overlay_port_does_not_delay_other_firmware() -> anyhow::Result<()> {
+        let base = serve_page("base-firmware", Duration::ZERO).await?;
+        let overlay = closed_port().await?;
+        let builds = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let factory = MinerFactory::new()
+            .with_port_check(false)
+            .with_firmwares(vec![
+                fake("base-firmware", base, false, false, &builds),
+                fake("overlay-miner", overlay, false, true, &builds),
+            ]);
+
+        let started = tokio::time::Instant::now();
+        factory.get_miner(IpAddr::V4(Ipv4Addr::LOCALHOST)).await?;
+
+        assert_eq!(*builds.lock().unwrap(), ["base-firmware"]);
+        assert!(started.elapsed() < Duration::from_millis(250));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn an_overlay_that_does_not_match_leaves_the_others() -> anyhow::Result<()> {
+        // The overlay's port answers with something else, after the
+        // non-stock firmware has answered.
+        let stock = serve_page("stock-firmware", Duration::ZERO).await?;
+        let custom = serve_page("custom-firmware", Duration::from_millis(100)).await?;
+        let overlay = serve_page("something else", Duration::from_millis(250)).await?;
+        let builds = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let factory = MinerFactory::new()
+            .with_port_check(false)
+            .with_firmwares(vec![
+                fake("stock-firmware", stock, true, false, &builds),
+                fake("custom-firmware", custom, false, false, &builds),
+                fake("overlay-miner", overlay, false, true, &builds),
+            ]);
+
+        factory.get_miner(IpAddr::V4(Ipv4Addr::LOCALHOST)).await?;
+
+        assert_eq!(*builds.lock().unwrap(), ["custom-firmware"]);
+        Ok(())
     }
 }
