@@ -30,6 +30,8 @@ pub use asic_rs_firmwares_goldshell as goldshell;
 pub use asic_rs_firmwares_luxminer as luxminer;
 #[cfg(feature = "marathon")]
 pub use asic_rs_firmwares_marathon as marathon;
+#[cfg(feature = "mujina")]
+pub use asic_rs_firmwares_mujina as mujina;
 #[cfg(feature = "nerdaxe")]
 pub use asic_rs_firmwares_nerdaxe as nerdaxe;
 #[cfg(feature = "proto")]

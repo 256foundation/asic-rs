@@ -1,0 +1,53 @@
+{
+  "uptime_secs": 60,
+  "hashrate": 1100000000000,
+  "shares_submitted": 3,
+  "paused": false,
+  "boards": [
+    {
+      "name": "bitaxe-e2f56f9b",
+      "model": "Bitaxe Gamma",
+      "serial": "e2f56f9b",
+      "fans": [
+        {
+          "name": "fan",
+          "rpm": 3900,
+          "percent": 55,
+          "target_percent": null
+        }
+      ],
+      "temperatures": [
+        {
+          "name": "asic",
+          "temperature_c": 58.0
+        },
+        {
+          "name": "vr",
+          "temperature_c": 47.0
+        }
+      ],
+      "powers": [
+        {
+          "name": "input",
+          "voltage_v": 5.1,
+          "current_a": null,
+          "power_w": null
+        },
+        {
+          "name": "core",
+          "voltage_v": 1.15,
+          "current_a": 12.0,
+          "power_w": 15.2
+        }
+      ],
+      "threads": []
+    }
+  ],
+  "sources": [
+    {
+      "name": "pool",
+      "url": "stratum+tcp://192.0.2.10:3333",
+      "difficulty": 1024
+    }
+  ]
+}

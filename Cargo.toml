@@ -55,6 +55,7 @@ members = [
     "asic-rs-firmwares/epic",
     "asic-rs-firmwares/luxminer",
     "asic-rs-firmwares/marathon",
+    "asic-rs-firmwares/mujina",
     "asic-rs-firmwares/nerdaxe",
     "asic-rs-firmwares/proto",
     "asic-rs-firmwares/sealminer",
@@ -97,6 +98,7 @@ default-members = [
     "asic-rs-firmwares/epic",
     "asic-rs-firmwares/luxminer",
     "asic-rs-firmwares/marathon",
+    "asic-rs-firmwares/mujina",
     "asic-rs-firmwares/nerdaxe",
     "asic-rs-firmwares/proto",
     "asic-rs-firmwares/sealminer",
@@ -136,6 +138,7 @@ asic-rs-firmwares-goldshell = { path = "asic-rs-firmwares/goldshell", version = 
 asic-rs-firmwares-auradine = { path = "asic-rs-firmwares/auradine", version = "0.9.0" }
 asic-rs-firmwares-avalonminer = { path = "asic-rs-firmwares/avalonminer", version = "0.9.0" }
 asic-rs-firmwares-bitaxe = { path = "asic-rs-firmwares/bitaxe", version = "0.9.0" }
+asic-rs-firmwares-mujina = { path = "asic-rs-firmwares/mujina", version = "0.9.0" }
 asic-rs-firmwares-forgeaxe = { path = "asic-rs-firmwares/forgeaxe", version = "0.9.0" }
 asic-rs-firmwares-braiins = { path = "asic-rs-firmwares/braiins", version = "0.9.0" }
 asic-rs-firmwares-elphapex = { path = "asic-rs-firmwares/elphapex", version = "0.9.0" }
@@ -219,6 +222,7 @@ default = [
     "epic",
     "luxminer",
     "marathon",
+    "mujina",
     "nerdaxe",
     "proto",
     "sealminer",
@@ -234,6 +238,7 @@ goldshell = ["dep:asic-rs-firmwares-goldshell"]
 auradine = ["dep:asic-rs-firmwares-auradine"]
 avalonminer = ["dep:asic-rs-firmwares-avalonminer"]
 bitaxe = ["dep:asic-rs-firmwares-bitaxe"]
+mujina = ["dep:asic-rs-firmwares-mujina"]
 forgeaxe = ["dep:asic-rs-firmwares-forgeaxe"]
 braiins = ["dep:asic-rs-firmwares-braiins"]
 elphapex = ["dep:asic-rs-firmwares-elphapex"]
@@ -271,6 +276,7 @@ python = [
     "asic-rs-firmwares-auradine?/python",
     "asic-rs-firmwares-avalonminer?/python",
     "asic-rs-firmwares-bitaxe?/python",
+    "asic-rs-firmwares-mujina?/python",
     "asic-rs-firmwares-forgeaxe?/python",
     "asic-rs-firmwares-braiins?/python",
     "asic-rs-firmwares-elphapex?/python",
@@ -311,6 +317,7 @@ asic-rs-firmwares-goldshell = { workspace = true, optional = true }
 asic-rs-firmwares-auradine = { workspace = true, optional = true }
 asic-rs-firmwares-avalonminer = { workspace = true, optional = true }
 asic-rs-firmwares-bitaxe = { workspace = true, optional = true }
+asic-rs-firmwares-mujina = { workspace = true, optional = true }
 asic-rs-firmwares-forgeaxe = { workspace = true, optional = true }
 asic-rs-firmwares-braiins = { workspace = true, optional = true }
 asic-rs-firmwares-elphapex = { workspace = true, optional = true }

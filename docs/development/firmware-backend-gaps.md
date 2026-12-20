@@ -31,6 +31,7 @@ The table counts gaps per backend. `N + M` means N gaps and M conditional capabi
 | Goldshell Stock | `GoldshellV1` | 11 | 9 | 5 | 17 | 1 |
 | LuxOS | `LuxMinerV1` | 3 | 2 | 1 | 0 | 8 |
 | Marathon | `MaraV1` | 9 | 8 | 6 | 11 | 0 |
+| Mujina | `MujinaV0` | 10 | 9 | 6 | 15 | 2 |
 | Nerdaxe Stock | `NerdAxeV1` | 11 | 9 | 5 | 9 | 3 |
 | Nerdaxe Stock | `NerdAxeV1037` | 11 | 7 | 5 | 9 | 3 |
 | Proto Stock | `ProtoV1` | 4 | 6 | 5 | 8 | 2 |
@@ -1182,6 +1183,75 @@ Run `python scripts/docs/gen_supported_devices.py` from the repository root to u
 === "Device limitations"
 
     No recorded device limitations.
+
+</details>
+
+<details markdown="1">
+<summary>MujinaV0</summary>
+
+=== "Missing capabilities"
+
+    **Controls**
+
+    - `supports_set_fault_light`
+    - `supports_set_power_limit`
+    - `supports_set_hashboards_enabled`
+    - `supports_set_tuning_percent`
+    - `supports_restart`
+    - `supports_restart_mining`
+    - `supports_pause`
+    - `supports_resume`
+    - `supports_factory_reset`
+    - `supports_read_logs`
+
+    **Configuration**
+
+    - `supports_pools_config`
+    - `supports_stratum_v2`
+    - `supports_reset_scaling`
+    - `supports_scaling_config`
+    - `supports_temperature_config`
+    - `supports_timezone_config`
+    - `supports_tuning_config`
+    - `supports_fan_config`
+    - `supports_presets`
+
+    **Firmware**
+
+    - `supports_prepare_firmware`
+    - `supports_upgrade_firmware`
+    - `supports_auto_upgrade_firmware`
+    - `supports_check_firmware_update_with_client`
+    - `supports_check_firmware_update`
+    - `supports_restore_stock_os`
+
+    **Telemetry**
+
+    - `GetMAC`
+    - `GetSerialNumber`
+    - `GetHostname`
+    - `GetFirmwareVersion`
+    - `GetExpectedHashrate`
+    - `GetPsuFans`
+    - `GetPsus`
+    - `GetFluidTemperature`
+    - `GetTuningPercent`
+    - `GetTuningTarget`
+    - `GetScaledTuningTarget`
+    - `GetTuningCapabilities`
+    - `GetLightFlashing`
+    - `GetBestShare`
+    - `GetSessionBestShare`
+
+=== "Device limitations"
+
+    **Controls**
+
+    - `supports_change_password` — The API has no authentication.
+
+    **Telemetry**
+
+    - `GetDevFeeConnected` — Mujina has no developer fee.
 
 </details>
 

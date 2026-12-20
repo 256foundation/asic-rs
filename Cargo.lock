@@ -111,6 +111,7 @@ dependencies = [
  "asic-rs-firmwares-goldshell",
  "asic-rs-firmwares-luxminer",
  "asic-rs-firmwares-marathon",
+ "asic-rs-firmwares-mujina",
  "asic-rs-firmwares-nerdaxe",
  "asic-rs-firmwares-proto",
  "asic-rs-firmwares-sealminer",
@@ -406,6 +407,24 @@ dependencies = [
  "async-trait",
  "diqwest",
  "macaddr",
+ "measurements",
+ "once_cell",
+ "pyo3",
+ "reqwest",
+ "semver",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "asic-rs-firmwares-mujina"
+version = "0.9.0"
+dependencies = [
+ "anyhow",
+ "asic-rs-core",
+ "asic-rs-makes-antminer",
+ "asic-rs-makes-bitaxe",
+ "async-trait",
  "measurements",
  "once_cell",
  "pyo3",

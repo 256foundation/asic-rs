@@ -1,0 +1,71 @@
+{
+  "uptime_secs": 240,
+  "hashrate": 4743255746028,
+  "shares_submitted": 3,
+  "paused": false,
+  "boards": [
+    {
+      "name": "antminer-s9",
+      "model": "Antminer S9",
+      "serial": null,
+      "fans": [
+        {
+          "name": "fan1",
+          "rpm": 2820,
+          "percent": 31,
+          "target_percent": null
+        },
+        {
+          "name": "fan2",
+          "rpm": 2820,
+          "percent": 31,
+          "target_percent": null
+        },
+        {
+          "name": "fan3",
+          "rpm": 0,
+          "percent": 31,
+          "target_percent": null
+        },
+        {
+          "name": "fan4",
+          "rpm": 0,
+          "percent": 31,
+          "target_percent": null
+        }
+      ],
+      "temperatures": [
+        {
+          "name": "chain6-board",
+          "temperature_c": 63.0
+        },
+        {
+          "name": "chain6-chip",
+          "temperature_c": 78.0
+        }
+      ],
+      "powers": [
+        {
+          "name": "chain6",
+          "voltage_v": 8.7982025,
+          "current_a": null,
+          "power_w": null
+        }
+      ],
+      "threads": [
+        {
+          "name": "S9 chain 6",
+          "hashrate": 4997856387490,
+          "is_active": true
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "name": "pool",
+      "url": "stratum+tcp://192.0.2.10:3333",
+      "difficulty": 131072
+    }
+  ]
+}

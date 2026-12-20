@@ -37,7 +37,7 @@ const CONNECTIVITY_TIMEOUT: Duration = Duration::from_secs(1);
 const CONNECTIVITY_RETRIES: u32 = 3;
 const CONNECTIVITY_RETRY_BACKOFF: Duration = Duration::from_millis(100);
 const MAX_CONNECTIVITY_RETRY_BACKOFF: Duration = Duration::from_secs(2);
-const MINER_PORTS: [u16; 4] = [80, 4028, 4029, 8889];
+const MINER_PORTS: [u16; 5] = [80, 4028, 4029, 7785, 8889];
 /// How long to wait for a miner that runs on top of another firmware
 /// after the firmware underneath has answered. A closed port that refuses
 /// the connection ends the wait at once; the full wait only happens when
@@ -284,6 +284,7 @@ pub fn default_firmware_registry() -> Vec<Arc<dyn FirmwareEntry>> {
             feature = "futurebit",
             feature = "luxminer",
             feature = "marathon",
+            feature = "mujina",
             feature = "nerdaxe",
             feature = "proto",
             feature = "sealminer",
@@ -294,6 +295,14 @@ pub fn default_firmware_registry() -> Vec<Arc<dyn FirmwareEntry>> {
         allow(unused_mut)
     )]
     let mut registry: Vec<Arc<dyn FirmwareEntry>> = vec![];
+
+    // Mujina's JSON keys are unlikely to match another firmware's page.
+    // Listing it first keeps a pool URL in its response from matching the
+    // body-text checks of firmwares below.
+    #[cfg(feature = "mujina")]
+    registry.push(Arc::new(
+        asic_rs_firmwares_mujina::firmware::MujinaFirmware::default(),
+    ));
 
     #[cfg(feature = "braiins")]
     registry.push(Arc::new(
