@@ -39,6 +39,7 @@ use crate::firmware::WhatsMinerFirmware;
 use super::shared::{
     fan::{fan_config_from_bins, fan_target_lookup},
     log::parse_log_timestamp,
+    tuning::power_limit_target,
 };
 
 pub(in crate::backends) mod rpc;
@@ -531,7 +532,7 @@ impl GetWattage for WhatsMinerV2 {
     }
 }
 /// Parses tuning target from V2 summary data.
-/// Low/High → MiningMode, Normal/unknown/empty → Power(limit).
+/// Low/High → MiningMode, Normal/unknown/empty → Power(limit), or Normal when no limit is set.
 fn parse_v2_tuning(summary: &Value) -> Option<TuningTarget> {
     if let Some(mode_str) = summary.get("Power Mode").and_then(Value::as_str)
         && !mode_str.is_empty()
@@ -549,7 +550,7 @@ fn parse_v2_tuning(summary: &Value) -> Option<TuningTarget> {
     summary
         .get("Power Limit")
         .and_then(Value::as_f64)
-        .map(|w| TuningTarget::Power(Power::from_watts(w)))
+        .map(power_limit_target)
 }
 
 impl GetTuningTarget for WhatsMinerV2 {
@@ -1164,6 +1165,26 @@ mod tests {
             config.target,
             TuningTarget::Power(Power::from_watts(3600.0))
         );
+    }
+
+    #[test]
+    fn test_parse_tuning_config_unset_power_limit_returns_normal_mode() {
+        // Arrange
+        let miner = WhatsMinerV2::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M30SV10);
+
+        for limit in [0, i32::MAX] {
+            let mut data = HashMap::new();
+            data.insert(
+                ConfigField::Tuning,
+                json!({"Power Mode": "Normal", "Power Limit": limit}),
+            );
+
+            // Act
+            let config = miner.parse_tuning_config(&data).unwrap();
+
+            // Assert
+            assert_eq!(config.target, TuningTarget::MiningMode(MiningMode::Normal));
+        }
     }
 }
 

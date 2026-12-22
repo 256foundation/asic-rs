@@ -41,6 +41,7 @@ use crate::firmware::WhatsMinerFirmware;
 use super::shared::{
     fan::{fan_config_from_bins, fan_target_lookup},
     log::parse_log_timestamp,
+    tuning::power_limit_target,
 };
 
 mod rpc;
@@ -530,7 +531,7 @@ fn parse_v3_tuning(tuning: &Value) -> Option<TuningTarget> {
         _ => tuning
             .get("power-limit")
             .and_then(Value::as_f64)
-            .map(|w| TuningTarget::Power(Power::from_watts(w))),
+            .map(power_limit_target),
     }
 }
 
@@ -1225,6 +1226,26 @@ mod tests {
             config.target,
             TuningTarget::Power(Power::from_watts(3600.0))
         );
+    }
+
+    #[test]
+    fn test_parse_tuning_config_unset_power_limit_returns_normal_mode() {
+        // Arrange
+        let miner = WhatsMinerV3::new(IpAddr::from([127, 0, 0, 1]), WhatsMinerModel::M60SVK30);
+
+        for limit in [0, i32::MAX] {
+            let mut data = HashMap::new();
+            data.insert(
+                ConfigField::Tuning,
+                json!({"power-mode": "normal", "power-limit": limit}),
+            );
+
+            // Act
+            let config = miner.parse_tuning_config(&data).unwrap();
+
+            // Assert
+            assert_eq!(config.target, TuningTarget::MiningMode(MiningMode::Normal));
+        }
     }
 }
 
