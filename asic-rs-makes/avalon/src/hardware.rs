@@ -84,6 +84,14 @@ impl From<AvalonMinerModel> for MinerHardware {
                 boards: Some(vec![Some(160), Some(160), Some(160)]),
                 fans: Some(0),
             },
+            // Liquid-cooling names from the A1566I/HU/HS/A15xI package. Board counts are unpublished.
+            // A15xI's VERSION.MODEL prefix is not captured, so both A15XI and 15XI are accepted.
+            AvalonMinerModel::Avalon1566I
+            | AvalonMinerModel::Avalon1566Hs
+            | AvalonMinerModel::Avalon15xI => Self {
+                boards: None,
+                fans: Some(0),
+            },
             AvalonMinerModel::AvalonNano3 => Self {
                 boards: Some(vec![Some(10)]),
                 fans: Some(1),
