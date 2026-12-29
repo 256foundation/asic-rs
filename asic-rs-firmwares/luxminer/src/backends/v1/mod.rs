@@ -1323,9 +1323,10 @@ impl GetPsus for LuxMinerV1 {
         let number = |key: &str| monitoring?.get(key).and_then(Self::parse_f64);
         let input_power = number("InputPower");
         let output_power = number("OutputPower");
-        let efficiency = input_power.zip(output_power).and_then(|(input, output)| {
-            (input > 0.0 && (0.0..=input).contains(&output)).then(|| output / input)
-        });
+        let efficiency = input_power
+            .zip(output_power)
+            .filter(|&(input, output)| input > 0.0 && (0.0..=input).contains(&output))
+            .map(|(input, output)| output / input);
         let temperature = ["Temperature0", "Temperature1", "Temperature2"]
             .into_iter()
             .filter_map(number)
