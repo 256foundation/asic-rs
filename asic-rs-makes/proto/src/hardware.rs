@@ -17,22 +17,6 @@ impl From<ProtoModel> for MinerHardware {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rig_hardware_is_discovered_not_hardcoded() {
-        // Counts are unknown until the rig is queried, so the static mapping
-        // intentionally leaves them empty.
-        let hardware = MinerHardware::from(ProtoModel::Rig);
-        assert_eq!(hardware.fans, None);
-        assert_eq!(hardware.boards, None);
-        assert_eq!(hardware.board_count(), None);
-        assert_eq!(hardware.total_chips(), None);
-    }
-}
-
 #[derive(Debug, PartialEq, Eq, Clone, Hash, Serialize, Deserialize, Display, TS)]
 pub enum ProtoControlBoard {
     #[serde(rename = "C1")]
@@ -63,5 +47,21 @@ impl FromValue for ProtoControlBoard {
 impl From<ProtoControlBoard> for MinerControlBoard {
     fn from(cb: ProtoControlBoard) -> Self {
         MinerControlBoard::known(cb.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rig_hardware_is_discovered_not_hardcoded() {
+        // Counts are unknown until the rig is queried, so the static mapping
+        // intentionally leaves them empty.
+        let hardware = MinerHardware::from(ProtoModel::Rig);
+        assert_eq!(hardware.fans, None);
+        assert_eq!(hardware.boards, None);
+        assert_eq!(hardware.board_count(), None);
+        assert_eq!(hardware.total_chips(), None);
     }
 }
