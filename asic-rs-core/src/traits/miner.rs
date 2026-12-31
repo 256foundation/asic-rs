@@ -520,6 +520,14 @@ pub trait GetIP: Send + Sync {
 pub trait GetDeviceInfo: Send + Sync {
     /// Returns information about the miner.
     fn get_device_info(&self) -> DeviceInfo;
+
+    /// Firmware `MODEL` text when it has a suffix past the normalized family.
+    ///
+    /// Avalon can report `1566HU-264` while [`DeviceInfo::model`] stays
+    /// `Avalon1566Hu`. Miners that do not keep that text return `None`.
+    fn reported_model(&self) -> Option<String> {
+        None
+    }
 }
 
 pub trait GetExpectedHashboards: GetDeviceInfo {
