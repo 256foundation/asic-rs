@@ -41,10 +41,12 @@ pub struct AvalonAMiner {
     ip: IpAddr,
     rpc: AvalonMinerRPCAPI,
     device_info: DeviceInfo,
+    auth: MinerAuth,
 }
 
 impl AvalonAMiner {
     pub fn new(ip: IpAddr, model: impl MinerModel) -> Self {
+        let model_name = model.to_string();
         Self {
             ip,
             rpc: AvalonMinerRPCAPI::new(ip),
@@ -53,7 +55,43 @@ impl AvalonAMiner {
                 AvalonStockFirmware::default(),
                 HashAlgorithm::SHA256,
             ),
+            auth: Self::factory_auth(&model_name),
         }
+    }
+
+    fn factory_auth(model_name: &str) -> MinerAuth {
+        // Nano3 and Nano3s publish the same web login as Avalon Q.
+        // 1566HU-258 and 1566HA-488 both accepted root/root. `admin` is
+        // `Auth Failed! username invalid!` on 1566HU-258.
+        if model_name == "AvalonNano3" || model_name == "AvalonNano3s" {
+            MinerAuth::new("admin", "admin")
+        } else {
+            MinerAuth::new("root", "root")
+        }
+    }
+
+    /// 1566HA-488 (`Unknown option: setpool` on ascset) and the Nano3/Nano3s
+    /// reference use top-level `setpool`. 1566HU-258 on `25462b2` returns
+    /// `Invalid command` for that command.
+    fn setpool_is_top_level(&self) -> bool {
+        matches!(
+            self.device_info.model.as_str(),
+            "Avalon1566Ha" | "AvalonNano3" | "AvalonNano3s"
+        )
+    }
+
+    /// 1566HA drops a blank final field and then rejects the command as 5
+    /// arguments. 1566HU-258 accepts a blank worker password.
+    fn setpool_rejects_blank_worker_password(&self) -> bool {
+        self.device_info.model == "Avalon1566Ha"
+    }
+
+    /// Nano3s publishes `ledset`. 1566HU, 1566HA, and 15Pro accepted `led,1-1` / `led,1-0`.
+    fn fault_light_uses_ledset(&self) -> bool {
+        matches!(
+            self.device_info.model.as_str(),
+            "AvalonNano3" | "AvalonNano3s"
+        )
     }
 }
 
@@ -72,14 +110,34 @@ impl APIClient for AvalonAMiner {
 
 #[async_trait]
 impl Restart for AvalonAMiner {
+    // A10, the FMS sheet, Avalon Q, Mini 3, and Nano3s all reboot with `ascset|0,reboot,0`.
     async fn restart(&self) -> anyhow::Result<bool> {
-        let data = self.rpc.send_command("restart", false, None).await?;
-
-        if let Some(status) = data.get("STATUS").and_then(|s| s.as_str()) {
-            return Ok(status == "RESTART");
+        let result = self
+            .rpc
+            .send_command("ascset", false, Some(json!(["0", "reboot,0"])))
+            .await;
+        match result {
+            Ok(data) => {
+                if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                    && let Some(msg) = status
+                        .first()
+                        .and_then(|s| s.get("Msg"))
+                        .and_then(|m| m.as_str())
+                    && msg == "ASC 0 set OK"
+                {
+                    return Ok(true);
+                }
+                Ok(false)
+            }
+            // Reboot often drops the RPC connection after the firmware accepts it.
+            Err(e)
+                if e.to_string().contains("No data received")
+                    || e.to_string().contains("timed out") =>
+            {
+                Ok(true)
+            }
+            Err(e) => Err(e),
         }
-
-        Ok(false)
     }
     fn supports_restart(&self) -> bool {
         true
@@ -87,6 +145,8 @@ impl Restart for AvalonAMiner {
 }
 #[async_trait]
 impl Pause for AvalonAMiner {
+    // Avalon Q and Mini 3 document `softoff,1:<unix>` / `softon,1:<unix>`.
+    // 1566HU and 15Pro accepted the same form.
     async fn pause(&self, after: Option<Duration>) -> anyhow::Result<bool> {
         let offset = after.unwrap_or(Duration::from_secs(5));
         let shutdown_time = SystemTime::now() + offset;
@@ -107,11 +167,9 @@ impl Pause for AvalonAMiner {
 
         if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
             && !status.is_empty()
-            && let Some(status_code) = status[0].get("STATUS").and_then(|s| s.as_str())
-            && status_code == "S"
             && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
         {
-            return Ok(msg == "ASC 0 set OK");
+            return Ok(msg == "ASC 0 set OK" || msg.contains("success softoff"));
         }
 
         Ok(false)
@@ -144,11 +202,9 @@ impl Resume for AvalonAMiner {
             Ok(data) => {
                 if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
                     && !status.is_empty()
-                    && let Some(status_code) = status[0].get("STATUS").and_then(|s| s.as_str())
-                    && status_code == "S"
                     && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
                 {
-                    return Ok(msg == "ASC 0 set OK");
+                    return Ok(msg == "ASC 0 set OK" || msg.contains("success softon"));
                 }
                 Ok(false)
             }
@@ -168,34 +224,53 @@ impl Resume for AvalonAMiner {
 }
 
 impl ChangePassword for AvalonAMiner {
+    // [unsupported(supports_change_password)]: No web-password command was verified on 1566HU, 1566HA, or 15Pro.
     fn supports_change_password(&self) -> bool {
         false
     }
 }
 
 impl ReadLogs for AvalonAMiner {
+    // [unsupported(supports_read_logs)]: No log-read command was verified on 1566HU, 1566HA, or 15Pro.
     fn supports_read_logs(&self) -> bool {
         false
     }
 }
 
 impl FactoryReset for AvalonAMiner {
+    // [unsupported(supports_factory_reset)]: Older FMS sheets list `ascset|0,restore`, which was not verified on 1566HU, 1566HA, or 15Pro.
     fn supports_factory_reset(&self) -> bool {
         false
     }
 }
 
-impl RestartMining for AvalonAMiner {}
+impl RestartMining for AvalonAMiner {
+    // [unsupported(restart_mining)]: cgminer `restart` was not verified on 1566HU, 1566HA, or 15Pro. Device reboot is `ascset 0,reboot,0`.
+}
 impl RestoreStockOs for AvalonAMiner {}
 
 #[async_trait]
 impl SetFaultLight for AvalonAMiner {
     async fn set_fault_light(&self, fault: bool) -> anyhow::Result<bool> {
-        let command = if fault { "1-1" } else { "1-0" };
+        // Farm `led,1-1` / `led,1-0` returns `ASC 0 set OK`.
+        // Nano `ledset` effect 0 is off and 1 is on. The published on value is
+        // `1-100-100-255-50-50`, and the reply is `led set ok`.
+        let (option, value) = if self.fault_light_uses_ledset() {
+            (
+                "ledset",
+                if fault {
+                    "1-100-100-255-50-50"
+                } else {
+                    "0-100-100-255-50-50"
+                },
+            )
+        } else {
+            ("led", if fault { "1-1" } else { "1-0" })
+        };
 
         let data = self
             .rpc
-            .send_command("ascset", false, Some(json!(["0", "led", command])))
+            .send_command("ascset", false, Some(json!(["0", option, value])))
             .await?;
 
         if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
@@ -204,10 +279,12 @@ impl SetFaultLight for AvalonAMiner {
                 .and_then(|s| s.get("Msg"))
                 .and_then(|m| m.as_str())
         {
-            return Ok(msg == "ASC 0 set OK");
+            return Ok(msg == "ASC 0 set OK" || msg.contains("led set ok"));
         }
 
-        Err(anyhow::anyhow!("Failed to set fault light to {}", command))
+        Err(anyhow::anyhow!(
+            "Failed to set fault light to {option},{value}"
+        ))
     }
     fn supports_set_fault_light(&self) -> bool {
         true
@@ -217,6 +294,9 @@ impl SetFaultLight for AvalonAMiner {
 #[async_trait]
 impl SetPowerLimit for AvalonAMiner {
     async fn set_power_limit(&self, limit: Power) -> anyhow::Result<bool> {
+        if !self.supports_set_power_limit() {
+            anyhow::bail!("Setting power limit is not supported on this Avalon model");
+        }
         let data = self
             .rpc
             .send_command(
@@ -236,12 +316,15 @@ impl SetPowerLimit for AvalonAMiner {
         Err(anyhow::anyhow!("Failed to set power limit"))
     }
     fn supports_set_power_limit(&self) -> bool {
-        true
+        // 1566HA-488 lists worklevel and `worklevel,get` returns a level.
+        // 1566HU-288 and 15Pro-218 return `Unknown option: worklevel`.
+        self.device_info.model == "Avalon1566Ha"
     }
 }
 
 #[async_trait]
 impl SupportsPoolsConfig for AvalonAMiner {
+    // [unsupported(supports_stratum_v2)]: Avalon stock firmware documents Stratum V1 pool URLs.
     async fn get_pools_config(&self) -> anyhow::Result<Vec<PoolGroupConfig>> {
         Ok(self
             .get_pools()
@@ -251,8 +334,88 @@ impl SupportsPoolsConfig for AvalonAMiner {
             .collect())
     }
 
+    async fn set_pools_config(&self, config: Vec<PoolGroupConfig>) -> anyhow::Result<bool> {
+        let mut pools = config
+            .into_iter()
+            .flat_map(|group| group.pools)
+            .collect::<Vec<_>>();
+        if pools.is_empty() {
+            anyhow::bail!("No pools provided");
+        }
+        pools.truncate(3);
+        for pool in &pools {
+            let url = pool.url.to_string();
+            if url.contains(',') || pool.username.contains(',') || pool.password.contains(',') {
+                anyhow::bail!("Avalon pool fields cannot contain commas");
+            }
+        }
+        // Web login comes from set_auth. A changed password has to be passed by the caller.
+        // The write does not reboot.
+        //
+        // MM4v2 firmware `25462b2` (live 1566HU-258 `25011501`, live 15Pro and 15XP
+        // `25050701`, and the A1566I/HU/HS/A15xI package `25050901`) uses
+        // `ascset|0,setpool,<web user>,<web pass>,<idx>,<url>,<worker>,<pass>`.
+        // A blank worker password is valid. Success is STATUS I, Code 118.
+        // Older MM manuals (A10, FMS) use the same `ascset` setpool command.
+        //
+        // 1566HA KM1v1_X4_HY firmware `25102201` and the Nano3/Nano3s reference use
+        // top-level `setpool|<web user>,<web pass>,<idx>,<url>,<worker>,<pass>`.
+        // 1566HA drops a blank worker password and reports 5 arguments instead of 6.
+        // Its success is STATUS S, Code 133. Nano3/Nano3s follow the Q reference,
+        // whose success text also contains "success set to".
+        if self.setpool_rejects_blank_worker_password()
+            && pools.iter().any(|pool| pool.password.is_empty())
+        {
+            anyhow::bail!("1566HA pool worker password cannot be empty");
+        }
+        if self.auth.token().is_some() || self.auth.username().is_empty() {
+            anyhow::bail!("Avalon pool changes need a web username and password; call set_auth");
+        }
+        if self.auth.username().contains(',') || self.auth.password().contains(',') {
+            anyhow::bail!("Avalon web login cannot contain commas");
+        }
+
+        for (idx, pool) in pools.iter().enumerate() {
+            let url = pool.url.to_string();
+            let parameter = format!(
+                "{},{},{idx},{url},{},{}",
+                self.auth.username(),
+                self.auth.password(),
+                pool.username,
+                pool.password
+            );
+            let data = if self.setpool_is_top_level() {
+                self.rpc
+                    .send_command("setpool", false, Some(json!([parameter])))
+                    .await?
+            } else {
+                self.rpc
+                    .send_command(
+                        "ascset",
+                        false,
+                        Some(json!(["0", format!("setpool,{parameter}")])),
+                    )
+                    .await?
+            };
+
+            let ok = if let Some(status) = data.get("STATUS").and_then(|s| s.as_array())
+                && !status.is_empty()
+                && let Some(msg) = status[0].get("Msg").and_then(|m| m.as_str())
+            {
+                msg == "ASC 0 set OK" || msg.contains("success set to")
+            } else {
+                false
+            };
+            if !ok {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
     fn supports_pools_config(&self) -> bool {
-        false
+        true
     }
 }
 
@@ -1073,6 +1236,7 @@ impl GetPools for AvalonAMiner {
 
 #[async_trait]
 impl SupportsScalingConfig for AvalonAMiner {
+    // [unsupported(supports_scaling_config)]: No scaling command was verified on 1566HU, 1566HA, or 15Pro.
     fn supports_scaling_config(&self) -> bool {
         false
     }
@@ -1080,13 +1244,25 @@ impl SupportsScalingConfig for AvalonAMiner {
 
 #[async_trait]
 impl UpgradeFirmware for AvalonAMiner {
+    // [unsupported(supports_upgrade_firmware)]: Port 4028 has no firmware upload command.
     fn supports_upgrade_firmware(&self) -> bool {
         false
     }
 }
 
-impl HasAuth for AvalonAMiner {}
-impl HasDefaultAuth for AvalonAMiner {}
+impl HasDefaultAuth for AvalonAMiner {
+    fn default_auth() -> MinerAuth {
+        // Factory web login for the MM4v2 and 1566HA series. Nano3/Nano3s set
+        // admin/admin in `new`, matching the Q command reference.
+        MinerAuth::new("root", "root")
+    }
+}
+
+impl HasAuth for AvalonAMiner {
+    fn set_auth(&mut self, auth: MinerAuth) {
+        self.auth = auth;
+    }
+}
 
 impl Validate for AvalonAMiner {
     type Firmware = AvalonStockFirmware;
@@ -1094,6 +1270,7 @@ impl Validate for AvalonAMiner {
 
 #[async_trait]
 impl SupportsTuningConfig for AvalonAMiner {
+    // [unsupported(supports_tuning_config)]: Q's workmode 0/1/2 was not verified on 1566HU, 1566HA, or 15Pro.
     fn supports_tuning_config(&self) -> bool {
         false
     }
@@ -1101,12 +1278,15 @@ impl SupportsTuningConfig for AvalonAMiner {
 
 #[async_trait]
 impl SupportsFanConfig for AvalonAMiner {
+    // [unsupported(supports_fan_config)]: No readable fan setpoint was verified on 1566HU, 1566HA, or 15Pro.
     fn supports_fan_config(&self) -> bool {
         false
     }
 }
 
-impl SupportsTemperatureConfig for AvalonAMiner {}
+impl SupportsTemperatureConfig for AvalonAMiner {
+    // [unsupported(supports_temperature_config)]: These firmwares report temperatures without a verified thermal-limit command.
+}
 impl GetTuningPercent for AvalonAMiner {}
 impl SetHashboardsEnabled for AvalonAMiner {}
 
@@ -1154,6 +1334,160 @@ mod tests {
             .ok_or_else(|| anyhow::anyhow!("missing last share time"))?;
 
         assert!(last_share_time.abs_diff(collected_at - (37_819 - 31_279)) <= 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn set_pools_rejects_empty() -> anyhow::Result<()> {
+        let miner = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+
+        let Err(empty) = miner.set_pools_config(vec![]).await else {
+            anyhow::bail!("expected an error for an empty pool config");
+        };
+        assert!(empty.to_string().contains("pool"));
+
+        Ok(())
+    }
+
+    #[test]
+    fn set_auth_replaces_factory_web_login() {
+        let mut miner =
+            AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        assert_eq!(miner.auth.username(), "root");
+        assert_eq!(miner.auth.password(), "root");
+
+        miner.set_auth(MinerAuth::new("root", "changed-secret"));
+        assert_eq!(miner.auth.username(), "root");
+        assert_eq!(miner.auth.password(), "changed-secret");
+    }
+
+    #[test]
+    fn pool_write_follows_firmware_series() {
+        let miner = |model| AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), model);
+        let mm4 = [
+            AvalonMinerModel::Avalon15,
+            AvalonMinerModel::Avalon15Xp,
+            AvalonMinerModel::Avalon1566,
+            AvalonMinerModel::Avalon1566Hu,
+            AvalonMinerModel::Avalon1566I,
+            AvalonMinerModel::Avalon1566Hs,
+            AvalonMinerModel::Avalon15xI,
+        ];
+        for model in mm4 {
+            let miner = miner(model);
+            assert!(!miner.setpool_is_top_level());
+            assert!(!miner.setpool_rejects_blank_worker_password());
+            assert_eq!(miner.auth.username(), "root");
+        }
+
+        let ha = miner(AvalonMinerModel::Avalon1566Ha);
+        assert!(ha.setpool_is_top_level());
+        assert!(ha.setpool_rejects_blank_worker_password());
+        assert_eq!(ha.auth.username(), "root");
+
+        for model in [
+            AvalonMinerModel::AvalonNano3,
+            AvalonMinerModel::AvalonNano3s,
+        ] {
+            let miner = miner(model);
+            assert!(miner.setpool_is_top_level());
+            assert!(!miner.setpool_rejects_blank_worker_password());
+            assert_eq!(miner.auth.username(), "admin");
+            assert_eq!(miner.auth.password(), "admin");
+        }
+    }
+
+    #[test]
+    fn live_a_model_reads_the_version_name() {
+        assert_eq!(
+            live_a_model("1566HU").unwrap(),
+            AvalonMinerModel::Avalon1566Hu
+        );
+        assert_eq!(
+            live_a_model("1566HA").unwrap(),
+            AvalonMinerModel::Avalon1566Ha
+        );
+        assert_eq!(
+            live_a_model("NANO3S").unwrap(),
+            AvalonMinerModel::AvalonNano3s
+        );
+        assert!(live_a_model("Q").is_err());
+        assert!(live_a_model("9999").is_err());
+    }
+
+    #[test]
+    fn fault_light_follows_firmware_series() {
+        let miner = |model| AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), model);
+        for model in [
+            AvalonMinerModel::Avalon15,
+            AvalonMinerModel::Avalon15Xp,
+            AvalonMinerModel::Avalon1566,
+            AvalonMinerModel::Avalon1566Hu,
+            AvalonMinerModel::Avalon1566Ha,
+            AvalonMinerModel::Avalon1566I,
+            AvalonMinerModel::Avalon1566Hs,
+            AvalonMinerModel::Avalon15xI,
+        ] {
+            let miner = miner(model);
+            assert!(miner.supports_set_fault_light());
+            assert!(!miner.fault_light_uses_ledset());
+        }
+
+        for model in [
+            AvalonMinerModel::AvalonNano3,
+            AvalonMinerModel::AvalonNano3s,
+        ] {
+            let miner = miner(model);
+            assert!(miner.supports_set_fault_light());
+            assert!(miner.fault_light_uses_ledset());
+        }
+    }
+
+    #[tokio::test]
+    async fn set_pools_requires_web_login() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let mut miner =
+            AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        miner.set_auth(MinerAuth::new("", ""));
+        let Err(error) = miner
+            .set_pools_config(vec![PoolGroupConfig {
+                name: "default".to_string(),
+                quota: 1,
+                pools: vec![PoolConfig {
+                    url: "stratum+tcp://192.0.2.1:3333".to_string().into(),
+                    username: "worker".to_string(),
+                    password: "x".to_string(),
+                }],
+            }])
+            .await
+        else {
+            anyhow::bail!("expected missing web login to fail before connecting");
+        };
+        assert!(error.to_string().contains("set_auth"));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn set_pools_ha_rejects_empty_worker_password() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let miner = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Ha);
+        let Err(error) = miner
+            .set_pools_config(vec![PoolGroupConfig {
+                name: "default".to_string(),
+                quota: 1,
+                pools: vec![PoolConfig {
+                    url: "stratum+tcp://192.0.2.1:3333".to_string().into(),
+                    username: "worker".to_string(),
+                    password: String::new(),
+                }],
+            }])
+            .await
+        else {
+            anyhow::bail!("expected an empty 1566HA worker password to fail before connecting");
+        };
+        assert!(error.to_string().contains("empty"));
         Ok(())
     }
 
@@ -1337,6 +1671,99 @@ mod tests {
             Some(Temperature::from_celsius(65.0))
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn power_limit_and_mining_restart_follow_live_firmware() {
+        let ha = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Ha);
+        let hu = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon1566Hu);
+        let pro = AvalonAMiner::new(IpAddr::from([127, 0, 0, 1]), AvalonMinerModel::Avalon15);
+
+        assert!(ha.supports_set_power_limit());
+        assert!(!hu.supports_set_power_limit());
+        assert!(!pro.supports_set_power_limit());
+        assert!(!ha.supports_restart_mining());
+    }
+
+    fn live_a_model(raw: &str) -> anyhow::Result<AvalonMinerModel> {
+        let model = AvalonMinerModel::from_str(raw.trim())
+            .unwrap_or_else(|_| AvalonMinerModel::Unknown(raw.to_string()));
+        anyhow::ensure!(
+            model.is_known() && !matches!(model, AvalonMinerModel::AvalonHomeQ),
+            "AVALON_MODEL '{raw}' is not an A-series model. Use the name from version, such as 1566HU, 1566HA, 15PRO, or NANO3S. Q belongs to the avalon_q tests"
+        );
+        Ok(model)
+    }
+
+    fn live_miner(ack: &str) -> anyhow::Result<AvalonAMiner> {
+        anyhow::ensure!(
+            std::env::var(ack).as_deref() == Ok("1"),
+            "Set {ack}=1 to acknowledge this live Avalon write"
+        );
+        let ip = std::env::var("MINER_IP")?;
+        let raw = std::env::var("AVALON_MODEL")?;
+        let mut miner = AvalonAMiner::new(ip.parse()?, live_a_model(&raw)?);
+        match (
+            std::env::var("AVALON_WEB_USER"),
+            std::env::var("AVALON_WEB_PASS"),
+        ) {
+            (Ok(user), Ok(pass)) => miner.set_auth(MinerAuth::new(user, pass)),
+            (Err(_), Err(_)) => {}
+            _ => anyhow::bail!("Set both AVALON_WEB_USER and AVALON_WEB_PASS, or neither"),
+        }
+        Ok(miner)
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: turns the fault light on, then off; requires MINER_IP and AVALON_LIVE_LIGHT_ACK=1"]
+    async fn set_fault_light_live_turns_on_then_off() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_LIGHT_ACK")?;
+        assert!(miner.supports_set_fault_light());
+        assert!(miner.set_fault_light(true).await?);
+        assert!(miner.set_fault_light(false).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: pauses mining, waits, then resumes; requires MINER_IP and AVALON_LIVE_STANDBY_ACK=1"]
+    async fn pause_resume_live_sleeps_then_wakes() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_STANDBY_ACK")?;
+        assert!(miner.pause(None).await?);
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        assert!(miner.resume(None).await?);
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: overwrites pool 0 and does not reboot; requires MINER_IP, AVALON_LIVE_POOL_ACK=1, AVALON_POOL_URL, AVALON_POOL_USER, and AVALON_POOL_PASS"]
+    async fn set_pools_config_live_writes_pool_zero() -> anyhow::Result<()> {
+        use asic_rs_core::config::pools::PoolConfig;
+
+        let miner = live_miner("AVALON_LIVE_POOL_ACK")?;
+        let pool = PoolConfig {
+            url: std::env::var("AVALON_POOL_URL")?.into(),
+            username: std::env::var("AVALON_POOL_USER")?,
+            password: std::env::var("AVALON_POOL_PASS")?,
+        };
+        assert!(
+            miner
+                .set_pools_config(vec![PoolGroupConfig {
+                    name: "default".to_string(),
+                    quota: 1,
+                    pools: vec![pool],
+                }])
+                .await?
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    #[ignore = "LIVE WRITE: reboots the miner and drops RPC; requires MINER_IP and AVALON_LIVE_REBOOT_ACK=1"]
+    async fn restart_live_reboots_miner() -> anyhow::Result<()> {
+        let miner = live_miner("AVALON_LIVE_REBOOT_ACK")?;
+        assert!(miner.supports_restart());
+        assert!(miner.restart().await?);
         Ok(())
     }
 }
